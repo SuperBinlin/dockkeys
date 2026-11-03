@@ -64,3 +64,6 @@
 - [App Sandbox](https://developer.apple.com/documentation/security/app-sandbox)：P0 实验依据入口，具体能力需 API 文档及真实运行证明。
 - [NSWorkspace](https://developer.apple.com/documentation/appkit/nsworkspace)：应用启动/激活候选系统能力入口，不预先声称所有窗口情形可控。
 
+## 2026-11-03 进展
+
+P0 本机核心可行性通过；P1 首个日用开发版已实现并完成核心本机验收，18 项自动测试通过。最低系统开发目标已由用户确认为 macOS 15.2。最新范围见 docs/p1/decisions.md（从本文访问为 p1/decisions.md），验收边界见 p1/validation.md。登录启动、跨系统和应用移位等仍待系统级验证；未提交 Git 或商店。
