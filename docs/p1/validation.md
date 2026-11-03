@@ -20,7 +20,7 @@
 - 长按去重、释放/新会话、多键独立；最小化和未知可见性不误隐藏。
 - 同名同路径应用替换后，使用磁盘上的最新 bundle ID，不信任 Bundle 缓存。
 
-构建：`bash Scripts/build-p1.sh`；签名结构：`codesign --verify --strict` 通过。当前为 ad-hoc 开发签名，不是商店签名或公证结论。
+构建：`bash scripts/build-p1.sh`；签名结构：`codesign --verify --strict` 通过。当前为 ad-hoc 开发签名，不是商店签名或公证结论。
 
 ## 真实界面与系统验证
 

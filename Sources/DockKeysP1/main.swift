@@ -21,6 +21,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     private var configuration = Configuration()
     private var apps: [ApplicationReference] = []
     private var dockError: String?
+    private var lastSuccessfulSync: Date?
     private var loadError: String?
     private var issues: [Shortcut: String] = [:]
     private var center: HotKeyCenter?
@@ -99,9 +100,9 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showSettings(); return true }
     func applicationWillTerminate(_ notification: Notification) { center?.clear(); timer?.invalidate() }
 
-    private func usablePlan(_ candidate: Configuration) throws -> ([PlannedBinding], [Shortcut: String]) {
+    private func usablePlan(_ candidate: Configuration, previous: Configuration? = nil) throws -> ([PlannedBinding], [Shortcut: String]) {
         if candidate.enabled && candidate.automaticEnabled, let dockError { throw AppFailure(message: dockError) }
-        let plan = try BindingPlanner.plan(candidate, automaticApps: apps)
+        let plan = try previous.map { try BindingPlanner.planTransition(from: $0, to: candidate, automaticApps: apps) } ?? BindingPlanner.plan(candidate, automaticApps: apps)
         var failures: [Shortcut: String] = [:]
         let usable = plan.filter { item in
             do { _ = try AppResolver.resolve(item.application); return true }
@@ -114,7 +115,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         do {
             guard loadError == nil else { throw AppFailure(message: "原配置无法读取，请先备份并重置，避免覆盖原文件。") }
             guard let center else { throw AppFailure(message: "快捷键处理器不可用，请重新启动 DockKeys。") }
-            let (plan, failures) = try usablePlan(candidate)
+            let (plan, failures) = try usablePlan(candidate, previous: configuration)
             try center.replace(candidate.enabled && !recording ? plan : [], persist: { try self.store.save(candidate) })
             configuration = candidate; issues = failures
             message = candidate.enabled ? "设置已保存。" : "快捷键已暂停，配置已保留。"
@@ -126,6 +127,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         guard !recording else { return }
         do {
             guard loadError == nil, let center else { return }
+            guard configuration.enabled else { center.clear(); return }
             let (plan, failures) = try usablePlan(configuration)
             try center.replace(configuration.enabled ? plan : [])
             issues = failures
@@ -138,7 +140,9 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     private func readDockAndReconcile(force: Bool = false) {
         pollCount += 1
         let result = readFixedDock()
-        sync.stringValue = result.error.map { "Dock 同步失败：\($0)" } ?? "Dock 已读取 · \(Date().formatted(date: .omitted, time: .standard)) · 仅固定应用"
+        if result.error == nil { lastSuccessfulSync = Date() }
+        let last = lastSuccessfulSync.map { $0.formatted(date: .omitted, time: .standard) } ?? "尚无成功记录"
+        sync.stringValue = result.error.map { "Dock 同步失败：\($0) · 上次成功：\(last)" } ?? "Dock 已读取 · \(last) · 仅固定应用"
         if force || result.apps != apps || result.error != dockError {
             if result.error == nil { apps = result.apps }
             dockError = result.error

@@ -143,6 +143,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     var refs: [EventHotKeyRef] = []
     var handler: EventHandlerRef?
     var gate = PressGate()
+    var epoch = HotKeyEpoch()
     var downCount = 0
     var actionCount = 0
     var repeatCount = 0
@@ -211,6 +212,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 owner.releaseCount += 1
                 owner.gate.release(key)
             } else {
+                guard owner.enable.state == .on, owner.epoch.acceptsPress(at: GetEventTime(event)) else { return noErr }
                 owner.downCount += 1
                 if owner.gate.press(key) {
                     owner.actionCount += 1
@@ -233,68 +235,22 @@ final class Delegate: NSObject, NSApplicationDelegate {
     @objc func change() { gate.reset(); register(); render() }
     @objc func resetCounters() { downCount = 0; actionCount = 0; repeatCount = 0; releaseCount = 0; events.removeAll(); render() }
     func record(_ message: String) {
-        events.append(Date().formatted(date: .omitted, time: .standard) + " " + message)
-        if events.count > 12 { events.removeFirst(events.count - 12) }
-        status.stringValue = message
-        render()
-    }
-    @objc func refreshDock() {
-        let next = readDock()
-        if next.apps != snapshot.apps || next.error != snapshot.error { snapshot = next; dockRevision += 1; register() }
-        render()
-    }
-    func clear() { for ref in refs { UnregisterEventHotKey(ref) }; refs.removeAll() }
-    func register() {
-        clear()
-        guard enable.state == .on else { status.stringValue = "快捷键已停用"; return }
-        guard snapshot.error == nil else { status.stringValue = "Dock 读取失败，快捷键已停用"; return }
-        var failures: [String] = []
-        for index in 0..<min(codes.count, snapshot.apps.count) {
-            var ref: EventHotKeyRef?
-            let result = RegisterEventHotKey(codes[index], UInt32(modifier.indexOfSelectedItem == 0 ? optionKey : cmdKey), EventHotKeyID(signature: 0x444B5030, id: UInt32(index + 1)), GetApplicationEventTarget(), 0, &ref)
-            if result == noErr, let ref { refs.append(ref) } else { failures.append("\(labels[index]): OSStatus \(result)") }
-        }
-        if !failures.isEmpty { clear(); enable.state = .off; status.stringValue = "注册失败，已释放全部快捷键：" + failures.joined(separator: ", ") }
-        else { status.stringValue = "已注册 \(refs.count) 个全局快捷键" }
-    }
-    func render() {
-        metrics.stringValue = "按下 \(downCount) · 动作 \(actionCount) · 抑制重复 \(repeatCount) · 释放 \(releaseCount) · Dock版本 \(dockRevision)"
-        let prefix = modifier.indexOfSelectedItem == 0 ? "⌥" : "⌘"
-        text.string = "来源：\(snapshot.source)\n每秒只读刷新；包含 Finder，排除临时运行项/最近项/文件夹。\n\n" + (snapshot.error.map { "读取失败（已停用绑定）：\($0)" } ?? snapshot.apps.enumerated().map { index, app in "\(index < labels.count ? prefix + labels[index] : "未分配")  →  \(app.name)" }.joined(separator: "\n")) + "\n\n最近实验事件（仅内存，退出清除）：\n" + events.joined(separator: "\n")
-    }
-    func toggle(_ index: Int) {
-        guard snapshot.apps.indices.contains(index) else { return }
-        let app = snapshot.apps[index]
-        let url = URL(fileURLWithPath: app.path)
-        guard let bundleID = Bundle(url: url)?.bundleIdentifier else { status.stringValue = "应用失效：\(app.name)"; return }
-        if launching.contains(bundleID) { record("启动中，忽略重复操作：\(app.name)"); return }
-        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first {
-            if ToggleDecision.shouldHide(isActive: running.isActive, hasVisibleWindow: visibleWindowCount(for: running.processIdentifier).map { $0 > 0 }) {
-                _ = running.hide()
-                record("正在隐藏 \(app.name)…")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-                    self?.record(running.isHidden ? "已隐藏 \(app.name)" : "隐藏尚未确认：\(app.name)")
-                }
-                return
-            }
-        }
-        launching.insert(bundleID)
-        let config = NSWorkspace.OpenConfiguration(); config.activates = true
-        NSWorkspace.shared.openApplication(at: url, configuration: config) { [weak self] running, error in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.launching.remove(bundleID)
-                if let error { self.record("显示失败：\(error.localizedDescription)"); return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-                    self?.record("显示 \(app.name)：active=\(running?.isActive ?? false)，hidden=\(running?.isHidden ?? true)")
-                }
-            }
-        }
-    }
-    func applicationWillTerminate(_ notification: Notification) { clear(); timer?.invalidate(); if let handler { RemoveEventHandler(handler) } }
-}
-let app = NSApplication.shared
-let delegate = Delegate()
-app.delegate = delegate
-app.setActivationPolicy(.accessory)
-app.run()
+        events.append(Date().formatted(date: .omitted, time: .standard) …18726 tokens truncated…复尚未全部实测。
+- macOS 13 仍仅是原型编译下限，不是正式兼容声明。最低支持系统与临时例外分发取舍需要在 P1 开始前明确。
+- 11 项自动测试、签名校验及用户本机操作不能证明零缺陷或代替发布验收。
+
+## 阶段出口
+
+核心假设（Apple Silicon 原生、真实热键、Dock 映射、显示/隐藏和基本窗口场景）已在本机成立，可开展 P1 范围与技术决策确认。P0 不再因已通过场景重复要求用户测试。
+
+P1 入口待决策：最低系统版本；自动列表仅固定应用的范围；自动/手动同键冲突处理；默认启用策略；是否接受只读偏好临时例外的审核风险。上述为产品/分发选择，不是待修复代码缺陷。
+
+当前未 commit、push、创建 PR、提交商店或公开发布。未自动进入 P1 实现。
+
+## 详细证据
+
+- [验证历史](validation-report.md)
+- [第二轮清单与用户确认](followup-checklist.md)
+- [运行说明](runbook.md)
+
+本机原始 JSON 留在 .build/evidence/，不默认提交。

@@ -114,6 +114,7 @@ final class HotKeyCenter {
     private var nextID: UInt32 = 1
     private var keys: [UInt32: Shortcut] = [:]
     private var gate = PressGate()
+    private var epoch = HotKeyEpoch()
     var onPress: ((PlannedBinding) -> Void)?
     private(set) var transaction: BindingTransaction<Token>!
     init() throws {
@@ -131,7 +132,7 @@ final class HotKeyCenter {
             guard status == noErr, id.signature == 0x444B5031, let key = owner.keys[id.id] else { return OSStatus(eventNotHandledErr) }
             let identity = key.keyCode | (key.modifiers << 16)
             if GetEventKind(event) == UInt32(kEventHotKeyReleased) { owner.gate.release(identity) }
-            else if owner.gate.press(identity), let binding = owner.transaction.bindings[key] { owner.onPress?(binding) }
+            else if owner.epoch.acceptsPress(at: GetEventTime(event)), owner.gate.press(identity), let binding = owner.transaction.bindings[key] { owner.onPress?(binding) }
             return noErr
         }, types.count, &types, Unmanaged.passUnretained(self).toOpaque(), &handler)
         guard result == noErr else { throw AppFailure(message: "无法安装快捷键处理器：\(result)") }
@@ -144,8 +145,12 @@ final class HotKeyCenter {
         keys[id] = key
         return Token(ref: ref, id: id)
     }
-    func replace(_ plan: [PlannedBinding], persist: () throws -> Void = {}) throws { try transaction.replace(with: plan, persist: persist) }
-    func clear() { transaction.clear(); gate.reset() }
+    func replace(_ plan: [PlannedBinding], persist: () throws -> Void = {}) throws {
+        let previous = transaction.bindings
+        try transaction.replace(with: plan, persist: persist)
+        if previous != transaction.bindings { epoch.advance(to: GetCurrentEventTime()) }
+    }
+    func clear() { transaction.clear(); gate.reset(); epoch.advance(to: GetCurrentEventTime()) }
     var count: Int { transaction.bindings.count }
     deinit { clear(); if let handler { RemoveEventHandler(handler) } }
 }
