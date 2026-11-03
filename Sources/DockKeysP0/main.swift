@@ -143,6 +143,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     var refs: [EventHotKeyRef] = []
     var handler: EventHandlerRef?
     var gate = PressGate()
+    var epoch = HotKeyEpoch()
     var downCount = 0
     var actionCount = 0
     var repeatCount = 0
@@ -211,6 +212,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 owner.releaseCount += 1
                 owner.gate.release(key)
             } else {
+                guard owner.enable.state == .on, owner.epoch.acceptsPress(at: GetEventTime(event)) else { return noErr }
                 owner.downCount += 1
                 if owner.gate.press(key) {
                     owner.actionCount += 1
@@ -245,6 +247,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
     func clear() { for ref in refs { UnregisterEventHotKey(ref) }; refs.removeAll() }
     func register() {
+        epoch.advance(to: GetCurrentEventTime())
         clear()
         guard enable.state == .on else { status.stringValue = "快捷键已停用"; return }
         guard snapshot.error == nil else { status.stringValue = "Dock 读取失败，快捷键已停用"; return }
