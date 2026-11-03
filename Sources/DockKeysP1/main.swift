@@ -23,6 +23,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     private var dockError: String?
     private var lastSuccessfulSync: Date?
     private var loadError: String?
+    private var runtimeFailure: String?
     private var issues: [Shortcut: String] = [:]
     private var center: HotKeyCenter?
     private let switcher = AppSwitcher()
@@ -117,7 +118,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
             guard let center else { throw AppFailure(message: "快捷键处理器不可用，请重新启动 DockKeys。") }
             let (plan, failures) = try usablePlan(candidate, previous: configuration)
             try center.replace(candidate.enabled && !recording ? plan : [], persist: { try self.store.save(candidate) })
-            configuration = candidate; issues = failures
+            configuration = candidate; issues = failures; runtimeFailure = nil
             message = candidate.enabled ? "设置已保存。" : "快捷键已暂停，配置已保留。"
         } catch { message = error.localizedDescription }
         render()
@@ -127,13 +128,19 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         guard !recording else { return }
         do {
             guard loadError == nil, let center else { return }
-            guard configuration.enabled else { center.clear(); return }
-            let (plan, failures) = try usablePlan(configuration)
-            try center.replace(configuration.enabled ? plan : [])
-            issues = failures
+            guard configuration.enabled else { center.clear(); runtimeFailure = nil; return }
+            let wasSuspended = runtimeFailure != nil
+            var failures: [Shortcut: String] = [:]
+            try center.reconcile {
+                let result = try usablePlan(configuration)
+                failures = result.1
+                return result.0
+            }
+            issues = failures; runtimeFailure = nil
+            if wasSuspended { message = "快捷键已按当前映射恢复。" }
         } catch {
             // An external Dock change must not keep the stale positional bindings alive.
-            center?.clear(); message = "已暂停全部快捷键：\(error.localizedDescription)"
+            center?.clear(); runtimeFailure = error.localizedDescription
         }
     }
 
@@ -161,6 +168,11 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     private func refreshStatus() {
         let count = center?.count ?? 0
         enabled.state = configuration.enabled ? .on : .off
+        if let runtimeFailure {
+            status.stringValue = "已暂停全部快捷键：\(runtimeFailure) 解决后点击“立即刷新 Dock”重试。"
+            updateMenuBar()
+            return
+        }
         status.stringValue = "\(count > 0 ? "运行中：\(count) 个快捷键" : "当前没有生效的快捷键")。\(message)"
         updateMenuBar()
     }

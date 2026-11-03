@@ -150,6 +150,16 @@ final class HotKeyCenter {
         try transaction.replace(with: plan, persist: persist)
         if previous != transaction.bindings { epoch.advance(to: GetCurrentEventTime()) }
     }
+    func reconcile(makePlan: () throws -> [PlannedBinding]) throws {
+        let previous = transaction.bindings
+        do {
+            try transaction.reconcile(makePlan: makePlan)
+            if previous != transaction.bindings { epoch.advance(to: GetCurrentEventTime()) }
+        } catch {
+            gate.reset(); epoch.advance(to: GetCurrentEventTime())
+            throw error
+        }
+    }
     func clear() { transaction.clear(); gate.reset(); epoch.advance(to: GetCurrentEventTime()) }
     var count: Int { transaction.bindings.count }
     deinit { clear(); if let handler { RemoveEventHandler(handler) } }

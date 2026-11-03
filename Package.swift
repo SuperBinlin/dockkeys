@@ -9,7 +9,8 @@ let package = Package(
         .target(name: "DockKeysCore"),
         .executableTarget(name: "DockKeysP0", dependencies: ["DockKeysCore"]),
         .executableTarget(name: "DockKeys", dependencies: ["DockKeysCore"], path: "Sources/DockKeysP1"),
-        .testTarget(name: "DockKeysCoreTests", dependencies: ["DockKeysCore"])
+        .testTarget(name: "DockKeysCoreTests", dependencies: ["DockKeysCore"]),
+        .testTarget(name: "DockKeysSystemTests", dependencies: ["DockKeys", "DockKeysCore"])
     ],
     swiftLanguageModes: [.v5]
 )
