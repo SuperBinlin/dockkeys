@@ -27,4 +27,8 @@ bash Scripts/run-p1.sh
 
 ## 当前支持说明
 
-仅 Apple Silicon，开发下限 macOS 15.2，目前只在 macOS 27.2 实测。开发版为 ad-hoc 签名，未公证或提交商店。登录启动、其他系统、应用移位等限制见 [验收记录](validation.md)。
+仅 Apple Silicon，开发下限 macOS 15.2，目前只在 macOS 27.2 实测。开发版为 ad-hoc 签名，未公证或提交商店。登录启动、应用移位的补验结果及其他系统等限制见 [验收记录](validation.md)。
+
+## P1 补验入口
+
+逐项操作见 [真实系统验收清单](acceptance-checklist.md)。临时目标可用 `bash Scripts/build-acceptance-fixture.sh` 构建；不修改日常 Dock 或配置，不使用真实业务应用做删除测试。

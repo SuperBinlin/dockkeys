@@ -27,6 +27,13 @@ public final class BindingTransaction<Token> {
         registrations.merge(additions) { old, _ in old }
         bindings = next
     }
+    /// External changes invalidate positional mappings. Unlike a user edit, failure
+    /// must release every old key rather than roll back to a stale Dock snapshot.
+    public func reconcile(makePlan: () throws -> [PlannedBinding]) throws {
+        do { try replace(with: makePlan(), persist: {}) }
+        catch { clear(); throw error }
+    }
+
     public func clear() {
         for token in registrations.values { release(token) }
         registrations.removeAll(); bindings.removeAll()
