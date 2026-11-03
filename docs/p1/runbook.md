@@ -3,7 +3,7 @@
 ```bash
 cd /path/to/dockkeys
 swift test --arch arm64
-bash scripts/run-p1.sh
+bash Scripts/run-p1.sh
 ```
 
 应用路径：`.build/p1/DockKeys.app`。在 Xcode 中打开 Package.swift 可查看代码；应用 bundle 由构建脚本组装并使用 P1 沙盒 entitlement。

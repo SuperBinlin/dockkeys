@@ -21,7 +21,7 @@ GitHub：https://github.com/SuperBinlin/dockkeys
 - [构建与运行](docs/p0/runbook.md)
 - [实际验证结果与边界](docs/p0/validation-report.md)
 
-在 Xcode 中打开 Package.swift 查看源代码；可分发 app bundle 由 scripts/build-p0.sh 生成。
+在 Xcode 中打开 Package.swift 查看源代码；可分发 app bundle 由 Scripts/build-p0.sh 生成。
 
 ## P1 日用开发版
 
