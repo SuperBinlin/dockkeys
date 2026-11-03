@@ -19,6 +19,13 @@ final class ActionButton: NSButton {
 
 final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDelegate {
     private var configuration = Configuration()
+    private var onboardingVisible = !UserDefaults.standard.bool(forKey: "onboarding.completed")
+    private var trialUntil: Date?
+    private var runtimeConfiguration: Configuration {
+        var value = configuration
+        if trialUntil != nil { value.enabled = true }
+        return value
+    }
     private var apps: [ApplicationReference] = []
     private var dockError: String?
     private var lastSuccessfulSync: Date?
@@ -57,14 +64,14 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
 
     private func makeWindow() {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 650), styleMask: [.titled,.closable,.miniaturizable,.resizable], backing: .buffered, defer: false)
-        window.title = "DockKeys · 设置（P1 开发版）"; window.minSize = NSSize(width: 720, height: 520); window.center()
+        window.title = "DockKeys · 设置（开发版）"; window.minSize = NSSize(width: 720, height: 520); window.center()
         window.isReleasedWhenClosed = false
         window.setFrameAutosaveName("DockKeysSettings")
         tabs.delegate = self
         let root = NSStackView(); root.orientation = .vertical; root.alignment = .leading; root.spacing = 12
         root.translatesAutoresizingMaskIntoConstraints = false; window.contentView!.addSubview(root)
         NSLayoutConstraint.activate([root.leadingAnchor.constraint(equalTo: window.contentView!.leadingAnchor, constant: 20),root.trailingAnchor.constraint(equalTo: window.contentView!.trailingAnchor, constant: -20),root.topAnchor.constraint(equalTo: window.contentView!.topAnchor, constant: 20),root.bottomAnchor.constraint(equalTo: window.contentView!.bottomAnchor, constant: -20)])
-        let title = NSTextField(labelWithString: "按一下，直达常用应用")
+        let title = NSTextField(labelWithString: "按一下快捷键，打开或切换常用应用")
         title.font = .systemFont(ofSize: 22, weight: .semibold); root.addArrangedSubview(title)
         root.addArrangedSubview(NSTextField(labelWithString: "未运行时打开，后台时显示，已在前台且有可见窗口时再次按下则隐藏。"))
         enabled = ActionButton("启用快捷键（会接管已设置的组合键）", checked: false) { [weak self] in self?.toggleEnabled() }
@@ -79,6 +86,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     private func makeMainMenu() {
         let main = NSMenu(); let item = NSMenuItem(); let menu = NSMenu()
         menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "使用引导…", action: #selector(showOnboarding), keyEquivalent: "").target = self
         menu.addItem(withTitle: "暂停／恢复快捷键", action: #selector(toggleEnabled), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 DockKeys", action: #selector(quit), keyEquivalent: "q").target = self
@@ -113,6 +121,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     }
 
     private func commit(_ candidate: Configuration) {
+        stopTrial()
         do {
             guard loadError == nil else { throw AppFailure(message: "原配置无法读取，请先备份并重置，避免覆盖原文件。") }
             guard let center else { throw AppFailure(message: "快捷键处理器不可用，请重新启动 DockKeys。") }
@@ -128,11 +137,11 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         guard !recording else { return }
         do {
             guard loadError == nil, let center else { return }
-            guard configuration.enabled else { center.clear(); runtimeFailure = nil; return }
+            guard runtimeConfiguration.enabled else { center.clear(); runtimeFailure = nil; return }
             let wasSuspended = runtimeFailure != nil
             var failures: [Shortcut: String] = [:]
             try center.reconcile {
-                let result = try usablePlan(configuration)
+                let result = try usablePlan(runtimeConfiguration)
                 failures = result.1
                 return result.0
             }
@@ -145,6 +154,10 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     }
 
     private func readDockAndReconcile(force: Bool = false) {
+        if let trialUntil, Date() >= trialUntil {
+            stopTrial(); message = "试用已结束，快捷键已释放。可以启用或调整设置。"; render()
+        }
+        if trialUntil != nil { refreshStatus() }
         pollCount += 1
         let result = readFixedDock()
         if result.error == nil { lastSuccessfulSync = Date() }
@@ -155,23 +168,38 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
             dockError = result.error
             reconcile(); render()
         } else if pollCount % 5 == 0 && !recording && loadError == nil {
-            if let (_, failures) = try? usablePlan(configuration), failures != issues { reconcile(); render() }
+            if let (_, failures) = try? usablePlan(runtimeConfiguration), failures != issues { reconcile(); render() }
         }
     }
 
     @objc private func toggleEnabled() {
+        if trialUntil != nil {
+            stopTrial(); message = "试用已暂停，快捷键已释放。"; render(); return
+        }
+        if !configuration.enabled && !UserDefaults.standard.bool(forKey: "shortcuts.takeoverAcknowledged") {
+            let alert = NSAlert()
+            alert.messageText = "启用后，已设置的组合键会交给 DockKeys"
+            alert.informativeText = "例如 Command+数字会影响浏览器切换标签页。可在设置中更换修饰键，或随时通过菜单栏暂停，释放这些组合键。"
+            alert.addButton(withTitle: "启用快捷键"); alert.addButton(withTitle: "暂不启用")
+            guard alert.runModal() == .alertFirstButtonReturn else { refreshStatus(); return }
+        }
         var next = configuration
         next.enabled.toggle()
         commit(next)
+        if configuration.enabled { UserDefaults.standard.set(true, forKey: "shortcuts.takeoverAcknowledged") }
     }
 
     private func refreshStatus() {
         let count = center?.count ?? 0
-        enabled.state = configuration.enabled ? .on : .off
+        enabled.state = runtimeConfiguration.enabled ? .on : .off
         if let runtimeFailure {
             status.stringValue = "已暂停全部快捷键：\(runtimeFailure) 解决后点击“立即刷新 Dock”重试。"
             updateMenuBar()
             return
+        }
+        if let trialUntil {
+            status.stringValue = "试用中：\(count) 个快捷键，\(max(0, Int(ceil(trialUntil.timeIntervalSinceNow)))) 秒后自动暂停。\(message)"
+            updateMenuBar(); return
         }
         status.stringValue = "\(count > 0 ? "运行中：\(count) 个快捷键" : "当前没有生效的快捷键")。\(message)"
         updateMenuBar()
@@ -185,7 +213,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         if statusItem == nil { statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength); statusItem?.button?.title = "DK" }
         let menu = NSMenu()
         menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: "").target = self
-        menu.addItem(withTitle: configuration.enabled ? "暂停快捷键" : "恢复快捷键", action: #selector(toggleEnabled), keyEquivalent: "").target = self
+        menu.addItem(withTitle: runtimeConfiguration.enabled ? "暂停快捷键" : "恢复快捷键", action: #selector(toggleEnabled), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 DockKeys", action: #selector(quit), keyEquivalent: "q").target = self
         statusItem?.menu = menu
@@ -211,10 +239,13 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     }
 
     private func render() {
-        let selected = tabs.selectedTabViewItem?.identifier as? String ?? UserDefaults.standard.string(forKey: "selectedTab") ?? "automatic"
+        var selected = tabs.selectedTabViewItem?.identifier as? String ?? UserDefaults.standard.string(forKey: "selectedTab") ?? "automatic"
+        if onboardingVisible && tabs.selectedTabViewItem == nil { selected = "onboarding" }
+        else if !onboardingVisible && selected == "onboarding" { selected = "automatic" }
         renderingTabs = true
         defer { renderingTabs = false }
         for item in tabs.tabViewItems { tabs.removeTabViewItem(item) }
+        if onboardingVisible { addTab("onboarding", "开始使用", onboardingPane()) }
         addTab("automatic", "按 Dock 顺序", automaticPane())
         addTab("manual", "自己指定", manualPane())
         addTab("general", "通用", generalPane())
@@ -222,10 +253,89 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         refreshStatus()
     }
     func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
-        if !renderingTabs, let id = tabViewItem?.identifier as? String { UserDefaults.standard.set(id, forKey: "selectedTab") }
+        if !renderingTabs, let id = tabViewItem?.identifier as? String, id != "onboarding" { UserDefaults.standard.set(id, forKey: "selectedTab") }
     }
     private func addTab(_ id: String, _ title: String, _ view: NSView) {
         let item = NSTabViewItem(identifier: id); item.label = title; item.view = view; tabs.addTabViewItem(item)
+    }
+
+    @objc private func showOnboarding() {
+        onboardingVisible = true
+        showSettings(); render()
+        tabs.selectTabViewItem(withIdentifier: "onboarding")
+    }
+
+    private func finishOnboarding() {
+        stopTrial()
+        UserDefaults.standard.set(true, forKey: "onboarding.completed")
+        onboardingVisible = false
+        render()
+    }
+
+    private func stopTrial() {
+        guard trialUntil != nil else { return }
+        trialUntil = nil
+        center?.clear()
+        runtimeFailure = nil
+        message = "试用已暂停，快捷键已释放。"
+    }
+
+    private func startTrial() {
+        guard !configuration.enabled, !recording, loadError == nil, let center else { return }
+        do {
+            var candidate = configuration; candidate.enabled = true
+            let (plan, failures) = try usablePlan(candidate)
+            guard !plan.isEmpty else { throw AppFailure(message: "还没有可试用的快捷键，请先在设置中添加或启用一个绑定。") }
+            try center.replace(plan)
+            issues = failures; runtimeFailure = nil
+            trialUntil = Date().addingTimeInterval(30)
+            message = "请按下预览中的组合键；再次按下可隐藏前台应用。"
+        } catch { message = error.localizedDescription }
+        render()
+    }
+
+    private func onboardingPane() -> NSView {
+        let title = label("试试你的快捷键")
+        title.font = .systemFont(ofSize: 19, weight: .semibold)
+        var views: [NSView] = [title,
+            label("未运行时打开，后台时显示，前台有可见窗口时再按则隐藏。"),
+            label("首键是键盘上数字 1 左侧的物理按键，随后为 1～0；键帽字符随键盘布局而变。"),
+            label("下面来自你当前的实际绑定；Dock 顺序变化后会同步更新。")]
+        do {
+            var preview = configuration; preview.enabled = true
+            let (plan, failures) = try usablePlan(preview)
+            if !failures.isEmpty { views.append(label("部分应用暂时无法访问，下面只展示可用绑定。可跳过引导，在设置中重新选择失效应用。")) }
+            if plan.isEmpty { views.append(label("暂无映射。可以先跳过引导，在“按 Dock 顺序”或“自己指定”中设置。")) }
+            for item in plan.prefix(3) {
+                let key = NSTextField(labelWithString: KeyLabels.text(item.shortcut))
+                key.font = .monospacedSystemFont(ofSize: 16, weight: .medium)
+                key.widthAnchor.constraint(equalToConstant: 90).isActive = true
+                views.append(row([key, label("→"), appLabel(item.application)]))
+            }
+        } catch { views.append(label(error.localizedDescription)) }
+        if let dockError { views.append(label("当前无法读取 Dock，自动映射不可试用。\(dockError)")) }
+        views.append(label("启用或试用期间，已设置的组合键会由 DockKeys 接管，可能影响浏览器标签页等操作。可更换修饰键，也可用上方开关或菜单栏随时暂停。"))
+        let trial = ActionButton(trialUntil == nil ? "试用 30 秒（自动暂停）" : "立即停止试用") { [weak self] in
+            guard let self else { return }
+            if self.trialUntil != nil {
+                self.stopTrial(); self.message = "试用已暂停，快捷键已释放。"; self.render()
+            } else { self.startTrial() }
+        }
+        trial.setAccessibilityIdentifier("onboarding.trial")
+        trial.isEnabled = !configuration.enabled && loadError == nil
+        if configuration.enabled { views.append(label("快捷键已启用。可以直接按预览中的键试用，或用上方开关暂停。")) }
+        let enable = ActionButton(configuration.enabled ? "完成引导" : "启用并完成引导") { [weak self] in
+            guard let self else { return }
+            self.stopTrial()
+            if !self.configuration.enabled { self.toggleEnabled() }
+            if self.configuration.enabled { self.finishOnboarding() }
+        }
+        enable.setAccessibilityIdentifier("onboarding.enable")
+        let skip = ActionButton("跳过，先看设置") { [weak self] in self?.finishOnboarding() }
+        skip.setAccessibilityIdentifier("onboarding.skip")
+        views.append(row([trial, enable, skip]))
+        views.append(label("跳过不会启用快捷键。以后可从通用设置或应用菜单再次打开引导。"))
+        return pane(views)
     }
 
     private func automaticPane() -> NSView {
@@ -295,13 +405,14 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         let icon = ActionButton("显示菜单栏图标", checked: configuration.showMenuBarIcon) { [weak self] in
             guard let self else { return }; var next = self.configuration; next.showMenuBarIcon.toggle(); self.commit(next)
         }
-        var views: [NSView] = [login, label(service.status == .requiresApproval ? "登录启动：等待系统批准" : "登录启动状态由系统管理"), ActionButton("打开系统登录项设置") { SMAppService.openSystemSettingsLoginItems() }, icon, label("关闭图标后，重新打开 DockKeys 即可回到设置；关闭设置窗口会继续在后台运行。"),label("Apple Silicon · macOS 15.2 起开发 · 当前已验证 macOS 27.2"), label("设置仅存本机，无账户、云同步或应用使用历史采集。")]
+        var views: [NSView] = [ActionButton("再次查看使用引导…") { [weak self] in self?.showOnboarding() }, login, label(service.status == .requiresApproval ? "登录启动：等待系统批准" : "登录启动状态由系统管理"), ActionButton("打开系统登录项设置") { SMAppService.openSystemSettingsLoginItems() }, icon, label("关闭图标后，重新打开 DockKeys 即可回到设置；关闭设置窗口会继续在后台运行。"),label("Apple Silicon · macOS 15.2 起开发 · 当前已验证 macOS 27.2"), label("设置仅存本机，无账户、云同步或应用使用历史采集。")]
         if let loadError { views.append(label("配置读取错误：\(loadError)")) }
         views.append(ActionButton("备份配置并恢复默认…") { [weak self] in self?.resetConfiguration() })
         return pane(views)
     }
 
     private func chooseApplication(editing id: UUID?) {
+        stopTrial()
         recording = true; center?.clear(); refreshStatus()
         defer { recording = false; readDockAndReconcile(force: true) }
         let panel = NSOpenPanel(); panel.allowedContentTypes = [.applicationBundle]; panel.allowsMultipleSelection = false
@@ -321,6 +432,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     }
 
     private func record(_ app: ApplicationReference, editing id: UUID?, initial: Shortcut?) {
+        stopTrial()
         recording = true; center?.clear(); refreshStatus()
         let alert = NSAlert(); alert.messageText = "为 \(app.name) 设置快捷键"
         alert.informativeText = "按下包含 Command、Option、Control 或 Shift 的组合键。录入期间已暂时释放全局快捷键；Esc 取消。"
