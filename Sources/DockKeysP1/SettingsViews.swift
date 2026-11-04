@@ -144,7 +144,7 @@ final class ModifierKeyButton: NSButton {
         target = self; action = #selector(invoke)
         setAccessibilityLabel(name + " 修饰键"); toolTip = "选择 " + name + "，可以与其他修饰键组合"
         widthAnchor.constraint(equalToConstant: width).isActive = true
-        heightAnchor.constraint(equalToConstant: 62).isActive = true
+        heightAnchor.constraint(equalToConstant: 48).isActive = true
         setContentHuggingPriority(.required, for: .horizontal)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -166,7 +166,7 @@ final class ModifierKeyButton: NSButton {
         NSGradient(starting: fill, ending: end)!.draw(in: path, angle: -90)
         (selected ? NSColor.white.withAlphaComponent(0.28) : NSColor.separatorColor.withAlphaComponent(0.6)).setStroke(); path.lineWidth = 1; path.stroke()
         let ink: NSColor = selected ? .white : .labelColor
-        (symbol as NSString).draw(at: NSPoint(x: face.maxX - 32, y: face.maxY - 32), withAttributes: [.font: NSFont.systemFont(ofSize: 23, weight: .medium), .foregroundColor: ink])
+        (symbol as NSString).draw(at: NSPoint(x: face.maxX - 26, y: face.maxY - 27), withAttributes: [.font: NSFont.systemFont(ofSize: 20, weight: .medium), .foregroundColor: ink])
         (keyName.lowercased() as NSString).draw(at: NSPoint(x: face.minX + 10, y: face.minY + 8), withAttributes: [.font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: ink.withAlphaComponent(0.9)])
     }
     override var focusRingMaskBounds: NSRect { bounds.insetBy(dx: 2, dy: 3) }
@@ -178,7 +178,7 @@ final class QuietKeyView: NSView {
     init(_ text: String, width: CGFloat) {
         self.text = text; super.init(frame: .zero)
         widthAnchor.constraint(equalToConstant: width).isActive = true
-        heightAnchor.constraint(equalToConstant: 62).isActive = true
+        heightAnchor.constraint(equalToConstant: 48).isActive = true
         setAccessibilityElement(false)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -197,22 +197,32 @@ final class DockJourneyView: NSView {
     init(shortcut: String, images: [NSImage]) {
         self.shortcut = shortcut; self.images = images
         super.init(frame: .zero)
-        widthAnchor.constraint(equalToConstant: 220).isActive = true
-        heightAnchor.constraint(equalToConstant: 170).isActive = true
+        widthAnchor.constraint(equalToConstant: 188).isActive = true
+        heightAnchor.constraint(equalToConstant: 136).isActive = true
         setAccessibilityLabel("快捷键连接到 Dock 应用")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
     override func draw(_ dirtyRect: NSRect) {
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        let scale = min(bounds.width / 220, bounds.height / 170)
+        let transform = NSAffineTransform()
+        transform.translateX(by: bounds.midX - 110 * scale, yBy: bounds.minY)
+        transform.scale(by: scale); transform.concat()
         let aura = NSBezierPath(ovalIn: NSRect(x: 22, y: 15, width: 174, height: 150))
         NSColor.controlAccentColor.withAlphaComponent(0.07).setFill(); aura.fill()
-        let key = NSBezierPath(roundedRect: NSRect(x: 73, y: 100, width: 124, height: 54), xRadius: 12, yRadius: 12)
+        let keyRect = NSRect(x: 37, y: 98, width: 166, height: 58)
+        let key = NSBezierPath(roundedRect: keyRect, xRadius: 12, yRadius: 12)
         NSColor.controlBackgroundColor.setFill(); key.fill()
         NSColor.controlAccentColor.withAlphaComponent(0.45).setStroke(); key.lineWidth = 1.5; key.stroke()
         let value = shortcut as NSString
-        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedSystemFont(ofSize: 24, weight: .medium), .foregroundColor: NSColor.controlAccentColor]
+        let baseFont = NSFont.monospacedSystemFont(ofSize: 24, weight: .medium)
+        let measured = value.size(withAttributes: [.font: baseFont]).width
+        let font = NSFont.monospacedSystemFont(ofSize: min(24, 24 * 146 / max(1, measured)), weight: .medium)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.controlAccentColor]
         let size = value.size(withAttributes: attrs)
-        value.draw(at: NSPoint(x: 135 - size.width / 2, y: 113), withAttributes: attrs)
-        let route = NSBezierPath(); route.move(to: NSPoint(x: 135, y: 100))
+        value.draw(at: NSPoint(x: keyRect.midX - size.width / 2, y: keyRect.midY - size.height / 2), withAttributes: attrs)
+        let route = NSBezierPath(); route.move(to: NSPoint(x: keyRect.midX, y: keyRect.minY))
         route.curve(to: NSPoint(x: 49, y: 49), controlPoint1: NSPoint(x: 135, y: 65), controlPoint2: NSPoint(x: 49, y: 90))
         route.lineWidth = 2.5; route.lineCapStyle = .round
         NSColor.controlAccentColor.withAlphaComponent(0.6).setStroke(); route.stroke()

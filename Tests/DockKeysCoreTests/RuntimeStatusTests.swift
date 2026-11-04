@@ -1,6 +1,15 @@
 import Testing
 @testable import DockKeysCore
 
+@Test("A new installation is not confused with an intentional pause; Command remains the default")
+func firstEnableStatus() {
+    #expect(Configuration().automaticModifiers == Shortcut.command)
+    #expect(RuntimeStatus.resolve(enabled: false, hasEnabledBefore: false, activeCount: 0) == .notEnabled)
+    #expect(RuntimeStatus.resolve(enabled: false, hasEnabledBefore: true, activeCount: 0) == .paused)
+    #expect(RuntimeStatus.resolve(enabled: true, hasEnabledBefore: false, activeCount: 11) == .running(11))
+    #expect(RuntimeStatus.resolve(enabled: true, hasEnabledBefore: true, pauseReason: .conflict, activeCount: 0) == .suspended(.conflict))
+}
+
 @Test("A requested pause and recording never display a previous conflict as current")
 func currentPauseOverridesPreviousConflict() {
     #expect(RuntimeStatus.resolve(enabled: true, pauseReason: .conflict, activeCount: 0) == .suspended(.conflict))
