@@ -4,8 +4,14 @@ import CoreGraphics
 import DockKeysCore
 
 struct AppFailure: LocalizedError {
-    let message: String
-    var errorDescription: String? { message }
+    let key: String
+    var arguments: [CVarArg] = []
+    var errorDescription: String? { L10n.text(key, language: L10n.language, arguments: arguments) }
+}
+
+enum DockReadFailure: LocalizedError, Equatable {
+    case preferencesUnavailable
+    var errorDescription: String? { L10n.tr("The Dock could not be read. Restart DockKeys, or turn off automatic mapping to use manual bindings.") }
 }
 
 enum KeyLabels {
@@ -39,11 +45,11 @@ enum KeyLabels {
 
 struct DockRead {
     let apps: [ApplicationReference]
-    let error: String?
+    let error: DockReadFailure?
 }
 func readFixedDock() -> DockRead {
     guard let items = CFPreferencesCopyAppValue("persistent-apps" as CFString, "com.apple.dock" as CFString) as? [[String: Any]] else {
-        return DockRead(apps: [], error: "暂时无法读取 Dock 应用。请重启 DockKeys；也可关闭自动映射，继续使用手动绑定。")
+        return DockRead(apps: [], error: .preferencesUnavailable)
     }
     let apps = DockMapping.applications(from: items).map {
         ApplicationReference(bundleID: ApplicationIdentity.bundleIdentifier(at: URL(fileURLWithPath: $0.path)) ?? "", path: $0.path, name: $0.name)
@@ -71,7 +77,7 @@ enum AppResolver {
             let scoped = ScopedApplication(url)
             if !app.bundleID.isEmpty, FileManager.default.fileExists(atPath: url.path), ApplicationIdentity.bundleIdentifier(at: url) == app.bundleID { return scoped }
         }
-        throw AppFailure(message: "找不到原应用：\(app.name)。请重新选择应用；不会按同名应用猜测。")
+        throw AppFailure(key: "The original app could not be found: %@. Select it again; apps are never matched by name alone.", arguments: [app.name])
     }
 }
 
@@ -91,7 +97,7 @@ final class AppSwitcher {
                     _ = running.hide()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
                         _ = scoped
-                        self?.onResult?(running.isHidden ? "已隐藏 \(app.name)" : "\(app.name) 尚未隐藏，请重试。")
+                        self?.onResult?(running.isHidden ? L10n.tr("Hidden %@", app.name) : L10n.tr("%@ has not been hidden. Try again.", app.name))
                         completion?(running.isHidden ? .hidden : .failed)
                     }
                     return
@@ -103,7 +109,7 @@ final class AppSwitcher {
                 DispatchQueue.main.async {
                     _ = scoped
                     self?.pending.remove(app.bundleID)
-                    self?.onResult?(error.map { "无法显示 \(app.name)：\($0.localizedDescription)" } ?? "已请求显示 \(app.name)")
+                    self?.onResult?(error.map { L10n.tr("Could not show %@: %@", app.name, $0.localizedDescription) } ?? L10n.tr("Requested to show %@", app.name))
                     completion?(error == nil && running != nil ? .shown : .failed)
                 }
             }
@@ -122,7 +128,7 @@ final class HotKeyCenter {
     private(set) var transaction: BindingTransaction<Token>!
     init() throws {
         transaction = BindingTransaction(acquire: { [weak self] key in
-            guard let self else { throw AppFailure(message: "快捷键服务已退出。") }; return try self.acquire(key)
+            guard let self else { throw AppFailure(key: "The shortcut service has stopped.") }; return try self.acquire(key)
         }, release: { [weak self] token in
             UnregisterEventHotKey(token.ref); self?.keys.removeValue(forKey: token.id)
         })
@@ -138,13 +144,13 @@ final class HotKeyCenter {
             else if owner.epoch.acceptsPress(at: GetEventTime(event)), owner.gate.press(identity), let binding = owner.transaction.bindings[key] { owner.onPress?(binding) }
             return noErr
         }, types.count, &types, Unmanaged.passUnretained(self).toOpaque(), &handler)
-        guard result == noErr else { throw AppFailure(message: "无法安装快捷键处理器：\(result)") }
+        guard result == noErr else { throw AppFailure(key: "Could not install the shortcut handler: %d", arguments: [result]) }
     }
     private func acquire(_ key: Shortcut) throws -> Token {
         let id = nextID; nextID += 1
         var ref: EventHotKeyRef?
         let result = RegisterEventHotKey(key.keyCode, KeyLabels.carbon(key.modifiers), EventHotKeyID(signature: 0x444B5031, id: id), GetApplicationEventTarget(), 0, &ref)
-        guard result == noErr, let ref else { throw AppFailure(message: "\(KeyLabels.text(key)) 注册失败（\(result)）。可能被系统或其他工具占用。原设置已保留。") }
+        guard result == noErr, let ref else { throw AppFailure(key: "Could not register %@ (%d). It may be used by macOS or another app. Your previous settings were kept.", arguments: [KeyLabels.text(key), result]) }
         keys[id] = key
         return Token(ref: ref, id: id)
     }

@@ -44,3 +44,6 @@ P0 保留为实验参考；当前产品入口为 P1。
 
 - [首次引导与验证记录](docs/p2/onboarding-validation.md)
 - [体验完善与验证记录](docs/p2/experience-polish.md)
+- [中英文界面与验证记录](docs/p2/localization.md)
+
+界面默认跟随系统，支持简体中文与英文；通用设置可手动切换，快捷键与本地配置保持原样。

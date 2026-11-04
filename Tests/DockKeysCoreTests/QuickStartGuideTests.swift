@@ -1,6 +1,22 @@
 import Testing
 @testable import DockKeysCore
 
+@Test("Translating labels preserves guide progress and in-flight results for the same app and key")
+func guideSurvivesLanguageChange() throws {
+    var guide = QuickStartGuide()
+    let original = guideBinding()
+    guide.updateTarget(original)
+    let first = try #require(guide.attempt(for: original))
+    guide.receive(.shown, for: first)
+    let second = try #require(guide.attempt(for: original))
+    var app = original.application; app.name = "Translated Name"
+    let translated = PlannedBinding(shortcut: original.shortcut, application: app, label: "Translated Label")
+    guide.updateTarget(translated)
+    #expect(guide.stage == .hide)
+    guide.receive(.hidden, for: second)
+    #expect(guide.stage == .completed)
+}
+
 private func guideBinding(_ name: String = "First", key: UInt32 = 50) -> PlannedBinding {
     PlannedBinding(shortcut: Shortcut(keyCode: key, modifiers: Shortcut.option),
         application: ApplicationReference(bundleID: "test.\(name)", path: "/\(name).app", name: name), label: name)

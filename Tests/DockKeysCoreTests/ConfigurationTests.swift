@@ -12,7 +12,7 @@ func collisions() throws {
     config.disabledPositions.insert(0)
     let plan = try BindingPlanner.plan(config, automaticApps: [application])
     #expect(plan.count == 1)
-    #expect(plan.first?.label == "手动：Test")
+    #expect(plan.first?.label == L10n.tr("Manual: %@", "Test"))
 }
 
 @Test("Disabled manual bindings keep their settings without reserving keys")

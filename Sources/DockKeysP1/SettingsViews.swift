@@ -1,4 +1,5 @@
 import AppKit
+import DockKeysCore
 
 /// Shared native settings layout. Colors follow the current macOS appearance.
 final class SettingsSurface: NSView {
@@ -79,7 +80,7 @@ enum SettingsUI {
         label.font = .monospacedSystemFont(ofSize: 14, weight: .medium)
         label.alignment = .right
         label.widthAnchor.constraint(equalToConstant: 90).isActive = true
-        label.setAccessibilityLabel("快捷键 \(value)")
+        label.setAccessibilityLabel(L10n.tr("Shortcut %@", value))
         return label
     }
 }
@@ -139,10 +140,10 @@ final class ModifierKeyButton: NSButton {
     init(symbol: String, name: String, selected: Bool, width: CGFloat, perform: @escaping () -> Void) {
         self.symbol = symbol; self.keyName = name; self.perform = perform
         super.init(frame: .zero)
-        setButtonType(.pushOnPushOff); isBordered = false; title = name + " 修饰键"; state = selected ? .on : .off
+        setButtonType(.pushOnPushOff); isBordered = false; title = name + L10n.tr(" modifier"); state = selected ? .on : .off
         focusRingType = .exterior
         target = self; action = #selector(invoke)
-        setAccessibilityLabel(name + " 修饰键"); toolTip = "选择 " + name + "，可以与其他修饰键组合"
+        setAccessibilityLabel(name + L10n.tr(" modifier")); toolTip = L10n.tr("Select ") + name + L10n.tr("; you can combine modifier keys")
         widthAnchor.constraint(equalToConstant: width).isActive = true
         heightAnchor.constraint(equalToConstant: 48).isActive = true
         setContentHuggingPriority(.required, for: .horizontal)
@@ -199,7 +200,7 @@ final class DockJourneyView: NSView {
         super.init(frame: .zero)
         widthAnchor.constraint(equalToConstant: 188).isActive = true
         heightAnchor.constraint(equalToConstant: 136).isActive = true
-        setAccessibilityLabel("快捷键连接到 Dock 应用")
+        setAccessibilityLabel(L10n.tr("Shortcut linked to Dock apps"))
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
     override func draw(_ dirtyRect: NSRect) {
