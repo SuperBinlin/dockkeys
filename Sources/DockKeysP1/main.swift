@@ -402,8 +402,8 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         let journey = DockJourneyView(shortcut: KeyLabels.text(Shortcut(keyCode: sampleCode, modifiers: configuration.automaticModifiers)), images: sampleApps.map { NSWorkspace.shared.icon(forFile: $0.path) })
         let illustration = SettingsUI.vertical([journey, SettingsUI.text("选好按键，应用就位。", size: 11, secondary: true)], spacing: 8)
         illustration.widthAnchor.constraint(equalToConstant: 220).isActive = true
-        let firstKey = KeyLabels.text(Shortcut(keyCode: DockMapping.keyCodes[0], modifiers: configuration.automaticModifiers))
-        let secondKey = KeyLabels.text(Shortcut(keyCode: DockMapping.keyCodes[1], modifiers: configuration.automaticModifiers))
+        let firstKey = KeyLabels.explanation(Shortcut(keyCode: DockMapping.keyCodes[0], modifiers: configuration.automaticModifiers))
+        let secondKey = KeyLabels.explanation(Shortcut(keyCode: DockMapping.keyCodes[1], modifiers: configuration.automaticModifiers))
         let rule = SettingsUI.text("\(firstKey) 打开 Dock 中第一个应用，\(secondKey) 打开第二个，依此类推。", size: 13)
         rule.setAccessibilityIdentifier("dock.mappingRule")
         let hero = SettingsUI.group([SettingsUI.horizontal([keyArea, SettingsUI.spacer(), illustration], spacing: 12), rule])
