@@ -55,7 +55,7 @@
 "Dock position %ld (%@)" = "Dock position %ld (%@)";
 "Dock sync failed: %@ · Last synced: %@" = "Dock sync failed: %@ · Last synced: %@";
 "Dock synced · %@ · Pinned apps only" = "Dock synced · %@ · Pinned apps only";
-"DockKeys 0.1.0 · Free, with no time limit\nApple Silicon · Developed for macOS 15.2+, verified on macOS 27.2" = "DockKeys 0.1.0 · Free, with no time limit\nApple Silicon · Developed for macOS 15.2+, verified on macOS 27.2";
+"DockKeys %@ (%@) · Internal Beta · Free\nApple Silicon · macOS 15.2+, verified on macOS 27.2" = "DockKeys %@ (%@) · Internal Beta · Free\nApple Silicon · macOS 15.2+, verified on macOS 27.2";
 "DockKeys logo" = "DockKeys logo";
 "DockKeys will handle the configured shortcuts. This may replace actions such as switching browser tabs. You can change the modifier keys or pause shortcuts using the switch or menu bar." = "DockKeys will handle the configured shortcuts. This may replace actions such as switching browser tabs. You can change the modifier keys or pause shortcuts using the switch or menu bar.";
 "Edit" = "Edit";

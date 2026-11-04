@@ -47,3 +47,7 @@ P0 保留为实验参考；当前产品入口为 P1。
 - [中英文界面与验证记录](docs/p2/localization.md)
 
 界面默认跟随系统，支持简体中文与英文；通用设置可手动切换，快捷键与本地配置保持原样。
+
+## 内部测试版
+
+当前候选 0.1.0（构建 2）。[测试版准备](docs/beta/preparation.md)包含 Release 打包入口和分发前提；[安装说明](docs/beta/install.zh-Hans.md)与[测试清单](docs/beta/test-matrix.md)随内部包提供。当前是未公证的 ad-hoc 构建，尚非面向普通用户的正式分发包。

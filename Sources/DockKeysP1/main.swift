@@ -664,7 +664,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
                 SettingsUI.text(L10n.tr("If the menu bar icon is hidden, reopen DockKeys to return here. Closing this window keeps shortcuts running."), size: 12, secondary: true)]),
             SettingsUI.text(L10n.tr("Data and Privacy"), size: 12, weight: .semibold, secondary: true),
             SettingsUI.group([SettingsUI.text(L10n.tr("Settings stay on this Mac"), weight: .medium), SettingsUI.text(L10n.tr("No account or cloud sync. Keystrokes and app usage history are not recorded."), size: 12, secondary: true), SettingsUI.separator(), SettingsUI.horizontal([ActionButton(L10n.tr("Back Up and Reset Settings…")) { [weak self] in self?.resetConfiguration() }, SettingsUI.spacer()])]),
-            SettingsUI.text(L10n.tr("DockKeys 0.1.0 · Free, with no time limit\nApple Silicon · Developed for macOS 15.2+, verified on macOS 27.2"), size: 11, secondary: true)]
+            SettingsUI.text(L10n.tr("DockKeys %@ (%@) · Internal Beta · Free\nApple Silicon · macOS 15.2+, verified on macOS 27.2", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development", Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"), size: 11, secondary: true)]
         if let loadError { views.append(SettingsUI.text(L10n.tr("Settings error: %@", loadError.localizedDescription), size: 12)) }
         return pane(views)
     }

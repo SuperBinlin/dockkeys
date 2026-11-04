@@ -55,7 +55,7 @@
 "Dock position %ld (%@)" = "Dock 第 %ld 项（%@）";
 "Dock sync failed: %@ · Last synced: %@" = "Dock 同步失败：%@ · 上次成功：%@";
 "Dock synced · %@ · Pinned apps only" = "Dock 已读取 · %@ · 仅固定应用";
-"DockKeys 0.1.0 · Free, with no time limit\nApple Silicon · Developed for macOS 15.2+, verified on macOS 27.2" = "DockKeys 0.1.0 · 首版完全免费\nApple Silicon · macOS 15.2 起开发，目前已验证 macOS 27.2";
+"DockKeys %@ (%@) · Internal Beta · Free\nApple Silicon · macOS 15.2+, verified on macOS 27.2" = "DockKeys %@（%@）· 内部测试版 · 完全免费\nApple Silicon · macOS 15.2 起开发，目前已验证 macOS 27.2";
 "DockKeys logo" = "DockKeys 标志";
 "DockKeys will handle the configured shortcuts. This may replace actions such as switching browser tabs. You can change the modifier keys or pause shortcuts using the switch or menu bar." = "已设置的组合键会由 DockKeys 接管，可能影响浏览器标签页等操作。你可以更换修饰键，或随时在窗口上方和菜单栏暂停。";
 "Edit" = "编辑";
