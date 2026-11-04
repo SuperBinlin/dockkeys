@@ -13,9 +13,11 @@ final class ManualBindingsList: NSView, NSTableViewDataSource, NSTableViewDelega
     private let onToggle: (ManualBinding) -> Void
     private let onReplace: (ManualBinding) -> Void
     private let onRemove: (ManualBinding) -> Void
+    private let conflictingIDs: Set<UUID>
 
-    init(entries: [ManualBinding], selectedID: UUID?, onSelect: @escaping (UUID?) -> Void, onAdd: @escaping () -> Void, onEdit: @escaping (ManualBinding) -> Void, onToggle: @escaping (ManualBinding) -> Void, onReplace: @escaping (ManualBinding) -> Void, onRemove: @escaping (ManualBinding) -> Void) {
+    init(entries: [ManualBinding], selectedID: UUID?, conflictingIDs: Set<UUID> = [], onSelect: @escaping (UUID?) -> Void, onAdd: @escaping () -> Void, onEdit: @escaping (ManualBinding) -> Void, onToggle: @escaping (ManualBinding) -> Void, onReplace: @escaping (ManualBinding) -> Void, onRemove: @escaping (ManualBinding) -> Void) {
         self.entries = entries; self.onSelect = onSelect; self.onAdd = onAdd; self.onEdit = onEdit; self.onToggle = onToggle; self.onReplace = onReplace; self.onRemove = onRemove
+        self.conflictingIDs = conflictingIDs
         remove = ActionButton("−") {}; replace = ActionButton("更换应用…") {}
         super.init(frame: .zero)
         table.dataSource = self; table.delegate = self
@@ -48,20 +50,42 @@ final class ManualBindingsList: NSView, NSTableViewDataSource, NSTableViewDelega
         replace.perform = { [weak self] in guard let self, let entry = self.selected else { return }; self.onReplace(entry) }
         remove.isEnabled = false; replace.isEnabled = false
         let controls = SettingsUI.horizontal([SettingsUI.horizontal([add, remove], spacing: 0), SettingsUI.text("添加或移除应用", size: 11, secondary: true), SettingsUI.spacer(), replace], spacing: 10)
-        let body = SettingsUI.vertical([scroll, controls], spacing: 12)
+        let listArea: NSView
+        if entries.isEmpty {
+            let surface = SettingsSurface()
+            let title = SettingsUI.text("添加第一个应用", size: 17, weight: .semibold)
+            let detail = SettingsUI.text("选择应用，再为它设置一个快捷键。", size: 12, secondary: true)
+            title.alignment = .center; detail.alignment = .center
+            let button = ActionButton("添加应用…") { [weak self] in self?.onAdd() }
+            button.setAccessibilityIdentifier("manual.emptyAdd")
+            let left = SettingsUI.spacer(), right = SettingsUI.spacer()
+            let actions = SettingsUI.horizontal([left, button, right])
+            left.widthAnchor.constraint(equalTo: right.widthAnchor).isActive = true
+            // Use a normal container rather than an overlay managed by NSScrollView's tiling.
+            let empty = SettingsUI.vertical([title, detail, actions], spacing: 12)
+            empty.translatesAutoresizingMaskIntoConstraints = false; surface.addSubview(empty)
+            NSLayoutConstraint.activate([empty.centerXAnchor.constraint(equalTo: surface.centerXAnchor),
+                empty.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
+                empty.widthAnchor.constraint(equalTo: surface.widthAnchor, constant: -48)])
+            listArea = surface
+        } else { listArea = scroll }
+        let body = SettingsUI.vertical([listArea, controls], spacing: 12)
         body.translatesAutoresizingMaskIntoConstraints = false; addSubview(body)
-        NSLayoutConstraint.activate([body.leadingAnchor.constraint(equalTo: leadingAnchor), body.trailingAnchor.constraint(equalTo: trailingAnchor), body.topAnchor.constraint(equalTo: topAnchor), body.bottomAnchor.constraint(equalTo: bottomAnchor), scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 300)])
+        NSLayoutConstraint.activate([body.leadingAnchor.constraint(equalTo: leadingAnchor), body.trailingAnchor.constraint(equalTo: trailingAnchor), body.topAnchor.constraint(equalTo: topAnchor), body.bottomAnchor.constraint(equalTo: bottomAnchor), listArea.heightAnchor.constraint(greaterThanOrEqualToConstant: 300)])
+        table.reloadData()
         if let selectedID, let index = entries.firstIndex(where: { $0.id == selectedID }) {
             table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
         }
-        if entries.isEmpty {
-            let empty = SettingsUI.text("给常用应用留一个快捷键\n点击下方 +，选择你的第一个应用。", size: 14, secondary: true)
-            empty.alignment = .center; empty.translatesAutoresizingMaskIntoConstraints = false; scroll.addSubview(empty)
-            empty.centerXAnchor.constraint(equalTo: scroll.centerXAnchor).isActive = true
-            empty.centerYAnchor.constraint(equalTo: scroll.centerYAnchor).isActive = true
-        }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+    func revealSelection() {
+        layoutSubtreeIfNeeded()
+        if table.selectedRow >= 0 {
+            table.scrollRowToVisible(table.selectedRow)
+            _ = scrollToVisible(convert(table.rect(ofRow: table.selectedRow), from: table))
+            window?.makeFirstResponder(table)
+        }
+    }
     @objc private func editSelected() { if let entry = selected { onEdit(entry) } }
     private var selected: ManualBinding? { entries.indices.contains(table.selectedRow) ? entries[table.selectedRow] : nil }
     func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
@@ -75,7 +99,7 @@ final class ManualBindingsList: NSView, NSTableViewDataSource, NSTableViewDelega
             }
             button.bezelStyle = .rounded; button.controlSize = .large
             button.heightAnchor.constraint(equalToConstant: 32).isActive = true
-            button.font = .monospacedSystemFont(ofSize: 14, weight: .medium)
+            button.font = .monospacedSystemFont(ofSize: button.title.count > 14 ? 11 : 14, weight: .medium)
             button.toolTip = "点击修改快捷键"; button.setAccessibilityLabel("修改 \(entry.application.name) 的快捷键")
             return centered(button, inset: 12)
         }
@@ -89,6 +113,10 @@ final class ManualBindingsList: NSView, NSTableViewDataSource, NSTableViewDelega
         let name = SettingsUI.text(entry.application.name, size: 14, weight: .medium)
         name.maximumNumberOfLines = 1; name.lineBreakMode = .byTruncatingTail
         var text: [NSView] = [name]
+        if conflictingIDs.contains(entry.id) {
+            name.textColor = .systemOrange
+            let conflict = SettingsUI.text("快捷键冲突，请修改或停用", size: 11); conflict.textColor = .systemOrange; text.append(conflict)
+        }
         if (try? AppResolver.resolve(entry.application)) == nil { let error = SettingsUI.text("应用不可用，请重新选择", size: 11); error.textColor = .systemOrange; text.append(error) }
         let content = SettingsUI.horizontal([image, SettingsUI.vertical(text, spacing: 3)], spacing: 12)
         let cell = NSTableCellView(); cell.textField = name; cell.imageView = image

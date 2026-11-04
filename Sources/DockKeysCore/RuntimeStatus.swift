@@ -10,6 +10,7 @@ public enum RuntimeStatus: Equatable, Sendable {
     case configurationUnavailable
     case serviceUnavailable
     case recording
+    case notEnabled
     case paused
     case suspended(RuntimePauseReason)
     case running(Int)
@@ -18,13 +19,13 @@ public enum RuntimeStatus: Equatable, Sendable {
     case noBindings
 
     public static func resolve(configurationLoaded: Bool = true, serviceAvailable: Bool = true,
-                               recording: Bool = false, enabled: Bool,
+                               recording: Bool = false, enabled: Bool, hasEnabledBefore: Bool = true,
                                pauseReason: RuntimePauseReason? = nil,
                                activeCount: Int, unavailableCount: Int = 0) -> Self {
         guard configurationLoaded else { return .configurationUnavailable }
         guard serviceAvailable else { return .serviceUnavailable }
         if recording { return .recording }
-        guard enabled else { return .paused }
+        guard enabled else { return hasEnabledBefore ? .paused : .notEnabled }
         if let pauseReason { return .suspended(pauseReason) }
         if activeCount > 0 {
             return unavailableCount > 0 ? .partiallyAvailable(active: activeCount, unavailable: unavailableCount) : .running(activeCount)
