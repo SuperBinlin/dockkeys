@@ -402,7 +402,11 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         let journey = DockJourneyView(shortcut: KeyLabels.text(Shortcut(keyCode: sampleCode, modifiers: configuration.automaticModifiers)), images: sampleApps.map { NSWorkspace.shared.icon(forFile: $0.path) })
         let illustration = SettingsUI.vertical([journey, SettingsUI.text("选好按键，应用就位。", size: 11, secondary: true)], spacing: 8)
         illustration.widthAnchor.constraint(equalToConstant: 220).isActive = true
-        let hero = SettingsUI.group([SettingsUI.horizontal([keyArea, SettingsUI.spacer(), illustration], spacing: 12)])
+        let firstKey = KeyLabels.text(Shortcut(keyCode: DockMapping.keyCodes[0], modifiers: configuration.automaticModifiers))
+        let secondKey = KeyLabels.text(Shortcut(keyCode: DockMapping.keyCodes[1], modifiers: configuration.automaticModifiers))
+        let rule = SettingsUI.text("\(firstKey) 打开 Dock 中第一个应用，\(secondKey) 打开第二个，依此类推。", size: 13)
+        rule.setAccessibilityIdentifier("dock.mappingRule")
+        let hero = SettingsUI.group([SettingsUI.horizontal([keyArea, SettingsUI.spacer(), illustration], spacing: 12), rule])
         hero.alphaValue = configuration.automaticEnabled ? 1 : 0.55
         let toggle = ActionButton("启用 Dock 自动映射", checked: configuration.automaticEnabled) { [weak self] in
             guard let self else { return }; var next = self.configuration; next.automaticEnabled.toggle(); self.commit(next)
