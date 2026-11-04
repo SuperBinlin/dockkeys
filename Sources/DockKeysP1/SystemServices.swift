@@ -28,6 +28,11 @@ enum KeyLabels {
         let m = shortcut.modifiers
         return (m & Shortcut.control != 0 ? "⌃" : "") + (m & Shortcut.option != 0 ? "⌥" : "") + (m & Shortcut.shift != 0 ? "⇧" : "") + (m & Shortcut.command != 0 ? "⌘" : "") + key(shortcut.keyCode)
     }
+    static func explanation(_ shortcut: Shortcut) -> String {
+        let modifiers: [(UInt32, String)] = [(Shortcut.control, "⌃"), (Shortcut.option, "⌥"), (Shortcut.shift, "⇧"), (Shortcut.command, "⌘")]
+        let parts = modifiers.filter { shortcut.modifiers & $0.0 != 0 }.map { $0.1 }
+        return (parts + [key(shortcut.keyCode)]).joined(separator: " + ")
+    }
     static func modifiers(_ flags: NSEvent.ModifierFlags) -> UInt32 {
         (flags.contains(.command) ? Shortcut.command : 0) | (flags.contains(.option) ? Shortcut.option : 0) | (flags.contains(.control) ? Shortcut.control : 0) | (flags.contains(.shift) ? Shortcut.shift : 0)
     }
