@@ -9,6 +9,9 @@ swift build --product DockKeysP0 --arch arm64
 bin_dir=$(swift build --show-bin-path --arch arm64)
 cp "$bin_dir/DockKeysP0" "$app/Contents/MacOS/DockKeysP0"
 cp App/Info.plist "$app/Contents/Info.plist"
+mkdir -p "$app/Contents/Resources"
+rm -rf "$app/Contents/Resources/DockKeys_DockKeysCore.bundle"
+cp -R "$bin_dir/DockKeys_DockKeysCore.bundle" "$app/Contents/Resources/"
 /usr/libexec/PlistBuddy -c "Add :DockKeysBuildMode string $mode" "$app/Contents/Info.plist"
 if [[ "$mode" == sandbox-preferences ]]; then
  codesign --force --sign - --entitlements App/SandboxPreferences.entitlements "$app"

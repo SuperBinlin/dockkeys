@@ -16,19 +16,25 @@ public struct QuickStartGuide {
     public init() {}
     public mutating func restart() { session = UUID(); stage = .open }
     public mutating func updateTarget(_ target: PlannedBinding?) {
-        guard self.target != target else { return }
-        self.target = target; restart()
+        let unchanged = sameTarget(self.target, target)
+        self.target = target
+        if !unchanged { restart() }
     }
     public func attempt(for binding: PlannedBinding) -> Attempt? {
-        guard binding == target, stage != .completed else { return nil }
+        guard sameTarget(binding, target), stage != .completed else { return nil }
         return Attempt(session: session, binding: binding, stage: stage)
     }
     public mutating func receive(_ outcome: ApplicationActionOutcome, for attempt: Attempt) {
-        guard attempt.session == session, attempt.binding == target, attempt.stage == stage, stage != .completed else { return }
+        guard attempt.session == session, sameTarget(attempt.binding, target), attempt.stage == stage, stage != .completed else { return }
         switch outcome {
         case .shown: stage = .hide
         case .hidden: if stage == .hide { stage = .completed }
         case .failed: break
         }
+    }
+    private func sameTarget(_ lhs: PlannedBinding?, _ rhs: PlannedBinding?) -> Bool {
+        guard let lhs, let rhs else { return lhs == nil && rhs == nil }
+        return lhs.shortcut == rhs.shortcut && lhs.application.bundleID == rhs.application.bundleID
+            && lhs.application.path == rhs.application.path && lhs.application.bookmark == rhs.application.bookmark
     }
 }

@@ -20,11 +20,11 @@ public enum BindingConflictLocator {
         if configuration.automaticEnabled {
             for (position, app) in automaticApps.prefix(DockMapping.keyCodes.count).enumerated() where !configuration.disabledPositions.contains(position) {
                 add(Shortcut(keyCode: DockMapping.keyCodes[position], modifiers: configuration.automaticModifiers),
-                    Owner(position: position, id: nil, name: "Dock 第 \(position + 1) 项（\(app.name)）"))
+                    Owner(position: position, id: nil, name: L10n.tr("Dock position %ld (%@)", position + 1, app.name)))
             }
         }
         for entry in configuration.manual where entry.enabled {
-            add(entry.shortcut, Owner(position: nil, id: entry.id, name: "手动：\(entry.application.name)"))
+            add(entry.shortcut, Owner(position: nil, id: entry.id, name: L10n.tr("Manual: %@", entry.application.name)))
         }
         return order.compactMap { key in
             guard let group = owners[key], group.count > 1 else { return nil }

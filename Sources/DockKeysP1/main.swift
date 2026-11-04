@@ -22,14 +22,15 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     private var onboardingVisible = !UserDefaults.standard.bool(forKey: "onboarding.completed")
     private var quickStart = QuickStartGuide()
     private var apps: [ApplicationReference] = []
-    private var dockError: String?
+    private var dockError: DockReadFailure?
     private var lastSuccessfulSync: Date?
-    private var loadError: String?
-    private var runtimeFailure: String?
+    private var loadError: Error?
+    private var runtimeFailure: Error?
     private var runtimePauseReason: RuntimePauseReason?
-    private var serviceError: String?
+    private var serviceError: Error?
     private var selectedManualID: UUID?
-    private var rejectedConflicts: [BindingConflict] = []
+    private var rejectedConfiguration: Configuration?
+    private var renderedLanguage = L10n.language
     private var hasEnabledBefore = UserDefaults.standard.bool(forKey: "shortcuts.hasBeenEnabled") || UserDefaults.standard.bool(forKey: "shortcuts.takeoverAcknowledged")
     private var issues: [Shortcut: String] = [:]
     private var center: HotKeyCenter?
@@ -50,17 +51,17 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     private let feedback = NSTextField(wrappingLabelWithString: "")
     private var recovery: ActionButton!
     private var navigation: NSSegmentedControl!
-    private var message = "请先查看映射，确认后启用。"
+    private var message = L10n.tr("Review the mappings, then enable shortcuts.")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         store = ConfigurationStore(url: support.appendingPathComponent("DockKeys/configuration.json"))
-        do { configuration = try store.load(); if configuration.enabled { message = "已恢复上次保存的快捷键设置。" } }
-        catch { loadError = error.localizedDescription; message = "配置无法读取，已暂停。原文件保留，可在通用设置中备份并重置。" }
+        do { configuration = try store.load(); if configuration.enabled { message = L10n.tr("Your saved shortcut settings have been restored.") } }
+        catch { loadError = error; message = L10n.tr("Settings could not be loaded. The original file was kept. Back up and reset it in General settings.") }
         if configuration.enabled { hasEnabledBefore = true; UserDefaults.standard.set(true, forKey: "shortcuts.hasBeenEnabled") }
-        else if hasEnabledBefore && loadError == nil { message = "快捷键已暂停，设置已保留。打开右上角开关即可恢复。" }
+        else if hasEnabledBefore && loadError == nil { message = L10n.tr("Shortcuts are paused. Turn on the switch at the top right to resume.") }
         do { center = try HotKeyCenter() }
-        catch { serviceError = error.localizedDescription; message = error.localizedDescription }
+        catch { serviceError = error; message = error.localizedDescription }
         switcher.onResult = { [weak self] in self?.message = $0; self?.refreshStatus() }
         center?.onPress = { [weak self] binding in
             guard let self else { return }
@@ -80,14 +81,19 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     }
 
     private func makeWindow() {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 790), styleMask: [.titled,.closable,.miniaturizable,.resizable], backing: .buffered, defer: false)
-        window.title = "DockKeys"; window.minSize = NSSize(width: 740, height: 700); window.center()
-        window.isReleasedWhenClosed = false
-        window.setFrameAutosaveName("DockKeysSettingsVisual")
+        if window == nil {
+            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 790), styleMask: [.titled,.closable,.miniaturizable,.resizable], backing: .buffered, defer: false)
+            window.title = "DockKeys"; window.minSize = NSSize(width: 740, height: 700); window.center()
+            window.isReleasedWhenClosed = false
+            window.setFrameAutosaveName("DockKeysSettingsVisual")
+        } else {
+            // Keep the window's visibility, minimized state and position when changing languages.
+            window.contentView = NSView(frame: window.contentView?.bounds ?? .zero)
+        }
         window.backgroundColor = .windowBackgroundColor
         tabs.delegate = self; tabs.tabViewType = .noTabsNoBorder
         tabs.setContentHuggingPriority(.init(1), for: .vertical)
-        navigation = SettingsNavigationControl(labels: ["自动映射", "手动绑定"], trackingMode: .selectOne, target: self, action: #selector(changePage))
+        navigation = SettingsNavigationControl(labels: [L10n.tr("Automatic"), L10n.tr("Manual")], trackingMode: .selectOne, target: self, action: #selector(changePage))
         navigation.segmentStyle = .rounded
         navigation.focusRingType = .none
         navigation.setContentHuggingPriority(.required, for: .horizontal)
@@ -95,17 +101,17 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         navigation.setAccessibilityIdentifier("settings.navigation")
         let logo = NSImageView(image: DockKeysBrand.image(size: 64))
         logo.widthAnchor.constraint(equalToConstant: 54).isActive = true; logo.heightAnchor.constraint(equalToConstant: 54).isActive = true
-        logo.setAccessibilityLabel("DockKeys 标志")
-        let brand = SettingsUI.horizontal([logo, SettingsUI.vertical([SettingsUI.text("DockKeys", size: 24, weight: .bold), SettingsUI.text("用快捷键打开或隐藏应用", size: 11, secondary: true)], spacing: 4)], spacing: 12)
+        logo.setAccessibilityLabel(L10n.tr("DockKeys logo"))
+        let brand = SettingsUI.horizontal([logo, SettingsUI.vertical([SettingsUI.text("DockKeys", size: 24, weight: .bold), SettingsUI.text(L10n.tr("Open or hide apps with a shortcut"), size: 11, secondary: true)], spacing: 4)], spacing: 12)
         status.font = .systemFont(ofSize: 11, weight: .medium)
         status.setAccessibilityIdentifier("runtime.status")
         enabled = NSSwitch(); enabled.target = self; enabled.action = #selector(toggleEnabled)
-        enabled.setAccessibilityIdentifier("runtime.toggle"); enabled.setAccessibilityLabel("启用全局快捷键")
-        let running = SettingsUI.vertical([SettingsUI.horizontal([SettingsUI.spacer(), SettingsUI.text("快捷键", size: 12), enabled]), status], spacing: 5)
+        enabled.setAccessibilityIdentifier("runtime.toggle"); enabled.setAccessibilityLabel(L10n.tr("Enable global shortcuts"))
+        let running = SettingsUI.vertical([SettingsUI.horizontal([SettingsUI.spacer(), SettingsUI.text(L10n.tr("Shortcuts"), size: 12), enabled]), status], spacing: 5)
         running.widthAnchor.constraint(equalToConstant: 168).isActive = true
         generalButton = ActionButton("") { [weak self] in self?.showGeneralSettings() }
-        generalButton.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: "通用设置")
-        generalButton.isBordered = false; generalButton.toolTip = "通用设置"; generalButton.setAccessibilityIdentifier("settings.general")
+        generalButton.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: L10n.tr("General settings"))
+        generalButton.isBordered = false; generalButton.toolTip = L10n.tr("General settings"); generalButton.setAccessibilityIdentifier("settings.general")
         generalButton.widthAnchor.constraint(equalToConstant: 28).isActive = true
         let header = SettingsUI.horizontal([brand, SettingsUI.spacer(), running, generalButton], spacing: 16)
         let navigationRow = NSView()
@@ -116,7 +122,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         navigationRow.setContentHuggingPriority(.required, for: .vertical)
         feedback.font = .systemFont(ofSize: 11); feedback.textColor = .secondaryLabelColor
         feedback.setAccessibilityIdentifier("runtime.feedback"); feedback.maximumNumberOfLines = 3
-        recovery = ActionButton("查看冲突") { [weak self] in self?.showConflictBindings() }
+        recovery = ActionButton(L10n.tr("View Conflicts")) { [weak self] in self?.showConflictBindings() }
         recovery.setAccessibilityIdentifier("runtime.recovery"); recovery.isHidden = true
         recovery.setContentHuggingPriority(.required, for: .horizontal)
         recovery.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -147,22 +153,22 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
 
     private func makeMainMenu() {
         let main = NSMenu(); let item = NSMenuItem(); let menu = NSMenu()
-        menu.addItem(withTitle: "设置…", action: #selector(showGeneralSettings), keyEquivalent: ",").target = self
-        menu.addItem(withTitle: "使用引导…", action: #selector(showOnboarding), keyEquivalent: "").target = self
-        let toggle = menu.addItem(withTitle: "启用快捷键", action: #selector(toggleEnabled), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.tr("Settings…"), action: #selector(showGeneralSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: L10n.tr("Quick Start…"), action: #selector(showOnboarding), keyEquivalent: "").target = self
+        let toggle = menu.addItem(withTitle: L10n.tr("Enable Shortcuts"), action: #selector(toggleEnabled), keyEquivalent: "")
         toggle.target = self; toggleMenuItem = toggle
         menu.addItem(.separator())
-        menu.addItem(withTitle: "退出 DockKeys", action: #selector(quit), keyEquivalent: "q").target = self
+        menu.addItem(withTitle: L10n.tr("Quit DockKeys"), action: #selector(quit), keyEquivalent: "q").target = self
         item.submenu = menu; main.addItem(item)
-        let edit = NSMenuItem(); let editMenu = NSMenu(title: "编辑")
-        for (title, action, key) in [("撤销", "undo:", "z"),("剪切", "cut:", "x"),("复制", "copy:", "c"),("粘贴", "paste:", "v"),("全选", "selectAll:", "a")] {
+        let edit = NSMenuItem(); let editMenu = NSMenu(title: L10n.tr("Edit"))
+        for (title, action, key) in [(L10n.tr("Undo"), "undo:", "z"),(L10n.tr("Cut"), "cut:", "x"),(L10n.tr("Copy"), "copy:", "c"),(L10n.tr("Paste"), "paste:", "v"),(L10n.tr("Select All"), "selectAll:", "a")] {
             editMenu.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
         }
         edit.submenu = editMenu; main.addItem(edit)
-        let windowItem = NSMenuItem(); let windowMenu = NSMenu(title: "窗口")
-        windowMenu.addItem(withTitle: "关闭设置窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        windowMenu.addItem(withTitle: "前置全部窗口", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        let windowItem = NSMenuItem(); let windowMenu = NSMenu(title: L10n.tr("Window"))
+        windowMenu.addItem(withTitle: L10n.tr("Close Settings Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenu.addItem(withTitle: L10n.tr("Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: L10n.tr("Bring All to Front"), action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         windowItem.submenu = windowMenu; main.addItem(windowItem)
         NSApp.mainMenu = main; NSApp.windowsMenu = windowMenu
     }
@@ -172,11 +178,36 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     }
     @objc func showSettings() { readDockAndReconcile(force: true); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     @objc func quit() { center?.clear(); NSApp.terminate(nil) }
+    @objc private func changeLanguage(_ sender: NSPopUpButton) {
+        guard let raw = sender.selectedItem?.representedObject as? String,
+              let preference = InterfaceLanguage(rawValue: raw) else { return }
+        L10n.setPreference(preference)
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if self.renderedLanguage != L10n.language { self.rebuildLocalizedUI() }
+            else { self.render() }
+        }
+    }
+
+    private func rebuildLocalizedUI() {
+        renderedLanguage = L10n.language
+        // Refresh localized error details without adopting an externally changed profile.
+        if loadError != nil {
+            do { _ = try store.load() } catch { loadError = error }
+        }
+        let focusID = (window.firstResponder as? NSView)?.accessibilityIdentifier()
+        makeWindow()
+        makeMainMenu()
+        message = L10n.tr("Language updated.")
+        readDockAndReconcile(force: true)
+        if let focusID, let view = SettingsUI.findView(withIdentifier: focusID, in: window.contentView!) { window.makeFirstResponder(view) }
+        else if let picker = SettingsUI.findView(withIdentifier: "settings.language", in: window.contentView!) { window.makeFirstResponder(picker) }
+    }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showSettings(); return true }
     func applicationWillTerminate(_ notification: Notification) { center?.clear(); timer?.invalidate() }
 
     private func usablePlan(_ candidate: Configuration, previous: Configuration? = nil) throws -> ([PlannedBinding], [Shortcut: String]) {
-        if candidate.enabled && candidate.automaticEnabled, let dockError { throw AppFailure(message: dockError) }
+        if candidate.enabled && candidate.automaticEnabled, let dockError { throw dockError }
         let plan = try previous.map { try BindingPlanner.planTransition(from: $0, to: candidate, automaticApps: apps) } ?? BindingPlanner.plan(candidate, automaticApps: apps)
         var failures: [Shortcut: String] = [:]
         let usable = plan.filter { item in
@@ -187,19 +218,19 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     }
 
     private func commit(_ candidate: Configuration) {
-        rejectedConflicts = []
+        rejectedConfiguration = nil
         do {
-            guard loadError == nil else { throw AppFailure(message: "原配置无法读取，请先备份并重置，避免覆盖原文件。") }
-            guard let center else { throw AppFailure(message: "快捷键处理器不可用，请重新启动 DockKeys。") }
+            guard loadError == nil else { throw AppFailure(key: "The original settings could not be read. Back up and reset them before making changes.") }
+            guard let center else { throw AppFailure(key: "The shortcut service is unavailable. Restart DockKeys.") }
             let (plan, failures) = try usablePlan(candidate, previous: configuration)
             try center.replace(candidate.enabled && !recording ? plan : [], persist: { try self.store.save(candidate) })
             configuration = candidate; issues = failures; runtimeFailure = nil; runtimePauseReason = nil
             if candidate.enabled { hasEnabledBefore = true; UserDefaults.standard.set(true, forKey: "shortcuts.hasBeenEnabled") }
-            message = candidate.enabled ? "设置已保存。" : (hasEnabledBefore ? "快捷键已暂停，设置已保留。" : "设置已保存，启用快捷键后即可使用。")
+            message = candidate.enabled ? L10n.tr("Settings saved.") : (hasEnabledBefore ? L10n.tr("Shortcuts paused. Your settings were kept.") : L10n.tr("Settings saved. Enable shortcuts to start using them."))
         } catch {
             message = error.localizedDescription
             if let error = error as? ConfigurationError, case .conflict = error {
-                rejectedConflicts = BindingConflictLocator.conflicts(in: candidate, automaticApps: apps)
+                rejectedConfiguration = candidate
             }
         }
         render()
@@ -218,10 +249,10 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
                 return result.0
             }
             issues = failures; runtimeFailure = nil; runtimePauseReason = nil
-            if wasSuspended { message = "快捷键已按当前映射恢复。" }
+            if wasSuspended { message = L10n.tr("Shortcuts have resumed with the current mappings.") }
         } catch {
             // An external Dock change must not keep the stale positional bindings alive.
-            center?.clear(); runtimeFailure = error.localizedDescription
+            center?.clear(); runtimeFailure = error
             if let error = error as? ConfigurationError, case .conflict = error { runtimePauseReason = .conflict }
             else if configuration.automaticEnabled && dockError != nil { runtimePauseReason = .dockUnavailable }
             else { runtimePauseReason = .shortcutsUnavailable }
@@ -229,15 +260,19 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     }
 
     private func readDockAndReconcile(force: Bool = false) {
+        if !recording && NSApp.modalWindow == nil {
+            L10n.refreshSystemLanguage()
+            if renderedLanguage != L10n.language { rebuildLocalizedUI(); return }
+        }
         pollCount += 1
         let result = readFixedDock()
         if result.error == nil { lastSuccessfulSync = Date() }
-        let last = lastSuccessfulSync.map { $0.formatted(date: .omitted, time: .standard) } ?? "尚无成功记录"
-        sync.stringValue = result.error.map { "Dock 同步失败：\($0) · 上次成功：\(last)" } ?? "Dock 已读取 · \(last) · 仅固定应用"
+        let last = lastSuccessfulSync.map { $0.formatted(date: .omitted, time: .standard) } ?? L10n.tr("Not yet synced")
+        sync.stringValue = result.error.map { L10n.tr("Dock sync failed: %@ · Last synced: %@", $0.localizedDescription, last) } ?? L10n.tr("Dock synced · %@ · Pinned apps only", last)
         if force || result.apps != apps || result.error != dockError {
             if result.apps != apps || result.error != dockError {
-                if !rejectedConflicts.isEmpty { message = "Dock 状态已变化，上次修改未保存。" }
-                rejectedConflicts = []
+                if rejectedConfiguration != nil { message = L10n.tr("The Dock has changed. Your last edit was not saved.") }
+                rejectedConfiguration = nil
             }
             if result.error == nil { apps = result.apps }
             dockError = result.error
@@ -249,9 +284,9 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
 
     @objc private func toggleEnabled() {
         if !configuration.enabled && !UserDefaults.standard.bool(forKey: "shortcuts.takeoverAcknowledged") {
-            let alert = NSAlert(); alert.messageText = "启用 DockKeys 快捷键？"
-            alert.informativeText = "已设置的组合键会由 DockKeys 接管，可能影响浏览器标签页等操作。你可以更换修饰键，或随时在窗口上方和菜单栏暂停。"
-            alert.addButton(withTitle: "启用快捷键"); alert.addButton(withTitle: "暂不启用")
+            let alert = NSAlert(); alert.messageText = L10n.tr("Enable DockKeys shortcuts?")
+            alert.informativeText = L10n.tr("DockKeys will handle the configured shortcuts. This may replace actions such as switching browser tabs. You can change the modifier keys or pause shortcuts using the switch or menu bar.")
+            alert.addButton(withTitle: L10n.tr("Enable Shortcuts")); alert.addButton(withTitle: L10n.tr("Not Now"))
             guard alert.runModal() == .alertFirstButtonReturn else { refreshStatus(); return }
         }
         var next = configuration
@@ -270,48 +305,48 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
             activeCount: count, unavailableCount: issues.count)
         switch state {
         case .configurationUnavailable:
-            status.stringValue = "● 配置需要修复"; status.textColor = .systemOrange
-            feedback.stringValue = "配置读取失败：\(loadError ?? "") 请到通用设置备份并恢复。"
+            status.stringValue = L10n.tr("● Settings Need Repair"); status.textColor = .systemOrange
+            feedback.stringValue = L10n.tr("Could not load settings: %@ Back up and reset them in General settings.", loadError?.localizedDescription ?? "")
         case .serviceUnavailable:
-            status.stringValue = "● 快捷键服务不可用"; status.textColor = .systemOrange
-            feedback.stringValue = "\(serviceError ?? "无法初始化快捷键服务。") 请退出后重新打开 DockKeys。"
+            status.stringValue = L10n.tr("● Service Unavailable"); status.textColor = .systemOrange
+            feedback.stringValue = L10n.tr("%@ Quit and reopen DockKeys.", serviceError?.localizedDescription ?? L10n.tr("The shortcut service could not be initialized."))
         case .recording:
-            status.stringValue = "● 正在设置快捷键"
-            feedback.stringValue = "已临时释放组合键，完成或取消后恢复。"
+            status.stringValue = L10n.tr("● Recording Shortcut")
+            feedback.stringValue = L10n.tr("Global shortcuts are temporarily released. Finish or cancel to restore them.")
         case .notEnabled:
-            status.stringValue = "● 尚未启用"; feedback.stringValue = message
+            status.stringValue = L10n.tr("● Not Enabled"); feedback.stringValue = message
         case .paused:
-            status.stringValue = "● 已暂停"; feedback.stringValue = message
+            status.stringValue = L10n.tr("● Paused"); feedback.stringValue = message
         case .suspended(let reason):
             switch reason {
-            case .conflict: status.stringValue = "● 快捷键冲突，已暂停"
-            case .dockUnavailable: status.stringValue = "● Dock 同步失败，已暂停"
-            case .shortcutsUnavailable: status.stringValue = "● 快捷键异常，已暂停"
+            case .conflict: status.stringValue = L10n.tr("● Conflict · Paused")
+            case .dockUnavailable: status.stringValue = L10n.tr("● Dock Sync Failed · Paused")
+            case .shortcutsUnavailable: status.stringValue = L10n.tr("● Shortcut Error · Paused")
             }
             status.textColor = .systemOrange; feedback.textColor = .systemOrange
-            feedback.stringValue = "\(runtimeFailure ?? "")"
+            feedback.stringValue = runtimeFailure?.localizedDescription ?? ""
         case .running(let count):
-            status.stringValue = "● 运行中 · \(count) 个快捷键"; status.textColor = .systemGreen
+            status.stringValue = L10n.tr("● Running · %ld active", count); status.textColor = .systemGreen
             feedback.stringValue = message
         case .partiallyAvailable(let active, let unavailable):
-            status.stringValue = "● \(unavailable) 个应用不可用"; status.textColor = .systemOrange
-            feedback.stringValue = "其余 \(active) 个快捷键仍在运行。请检查橙色标记的应用，或在手动绑定中更换目标。\(message)"
+            status.stringValue = L10n.tr("● Unavailable apps: %ld", unavailable); status.textColor = .systemOrange
+            feedback.stringValue = L10n.tr("Working shortcuts: %ld. Check the marked apps or replace their targets in Manual. %@", active, message)
         case .applicationsUnavailable(let count):
-            status.stringValue = "● \(count) 个应用不可用"; status.textColor = .systemOrange
-            feedback.stringValue = "当前没有可用快捷键。请检查橙色标记的应用，或在手动绑定中更换目标。"
+            status.stringValue = L10n.tr("● Unavailable apps: %ld", count); status.textColor = .systemOrange
+            feedback.stringValue = L10n.tr("No shortcuts are available. Check the marked apps or replace their targets in Manual.")
         case .noBindings:
-            status.stringValue = "● 没有启用的绑定"
-            feedback.stringValue = "启用 Dock 自动映射，或在手动绑定中添加并启用应用。"
+            status.stringValue = L10n.tr("● No Enabled Bindings")
+            feedback.stringValue = L10n.tr("Turn on automatic Dock mapping, or add and enable an app in Manual.")
         }
         recovery.isHidden = true
         if !currentConflicts.isEmpty {
-            recovery.title = "查看冲突"; recovery.isHidden = false
+            recovery.title = L10n.tr("View Conflicts"); recovery.isHidden = false
             recovery.perform = { [weak self] in self?.showConflictBindings() }
         } else if loadError != nil {
-            recovery.title = "修复配置"; recovery.isHidden = false
+            recovery.title = L10n.tr("Repair Settings"); recovery.isHidden = false
             recovery.perform = { [weak self] in self?.showGeneralSettings() }
         } else if runtimePauseReason != nil {
-            recovery.title = "重试"; recovery.isHidden = false
+            recovery.title = L10n.tr("Retry"); recovery.isHidden = false
             recovery.perform = { [weak self] in self?.readDockAndReconcile(force: true) }
         }
         updateMenuBar()
@@ -319,7 +354,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
 
     private var currentConflicts: [BindingConflict] {
         let actual = BindingConflictLocator.conflicts(in: configuration, automaticApps: apps)
-        return actual.isEmpty ? rejectedConflicts : actual
+        return actual.isEmpty ? rejectedConfiguration.map { BindingConflictLocator.conflicts(in: $0, automaticApps: apps) } ?? [] : actual
     }
 
     private func showConflictBindings(preferAutomatic: Bool = false) {
@@ -343,20 +378,20 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         let conflicts = currentConflicts
         guard !conflicts.isEmpty else { return nil }
         let actual = BindingConflictLocator.conflicts(in: configuration, automaticApps: apps)
-        let prefix = actual.isEmpty ? "修改未保存，原有设置已保留。\n" : "以下绑定使用了相同快捷键，请修改或停用其中一项。\n"
-        let text = SettingsUI.text(prefix + conflicts.map { KeyLabels.text($0.shortcut) + "：" + $0.owners.joined(separator: "、") }.joined(separator: "\n"), size: 12)
+        let prefix = actual.isEmpty ? L10n.tr("Changes were not saved. Your previous settings were kept.\n") : L10n.tr("These bindings share a shortcut. Change one or disable it.\n")
+        let text = SettingsUI.text(prefix + conflicts.map { KeyLabels.text($0.shortcut) + L10n.tr("owner.separator") + $0.owners.joined(separator: L10n.tr("list.separator")) }.joined(separator: "\n"), size: 12)
         text.textColor = .systemOrange; text.setAccessibilityIdentifier("conflict.details")
         var views: [NSView] = [text]
         if automatic && conflicts.contains(where: { !$0.manualIDs.isEmpty }) {
-            views.append(SettingsUI.horizontal([ActionButton("查看手动绑定") { [weak self] in self?.showConflictBindings() }, SettingsUI.spacer()]))
+            views.append(SettingsUI.horizontal([ActionButton(L10n.tr("View Manual Bindings")) { [weak self] in self?.showConflictBindings() }, SettingsUI.spacer()]))
         } else if !automatic && conflicts.contains(where: { !$0.automaticPositions.isEmpty }) {
-            views.append(SettingsUI.horizontal([ActionButton("查看 Dock 位置") { [weak self] in self?.showConflictBindings(preferAutomatic: true) }, SettingsUI.spacer()]))
+            views.append(SettingsUI.horizontal([ActionButton(L10n.tr("View Dock Position")) { [weak self] in self?.showConflictBindings(preferAutomatic: true) }, SettingsUI.spacer()]))
         }
         return SettingsUI.group(views)
     }
 
     private func updateMenuBar() {
-        let toggleTitle = configuration.enabled ? "暂停快捷键" : (hasEnabledBefore ? "恢复快捷键" : "启用快捷键")
+        let toggleTitle = configuration.enabled ? L10n.tr("Pause Shortcuts") : (hasEnabledBefore ? L10n.tr("Resume Shortcuts") : L10n.tr("Enable Shortcuts"))
         toggleMenuItem?.title = toggleTitle
         if !configuration.showMenuBarIcon {
             if let statusItem { NSStatusBar.system.removeStatusItem(statusItem); self.statusItem = nil }
@@ -364,11 +399,11 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         }
         if statusItem == nil { statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength); statusItem?.button?.title = "DK" }
         let menu = NSMenu()
-        menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "使用引导…", action: #selector(showOnboarding), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.tr("Settings…"), action: #selector(showSettings), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.tr("Quick Start…"), action: #selector(showOnboarding), keyEquivalent: "").target = self
         menu.addItem(withTitle: toggleTitle, action: #selector(toggleEnabled), keyEquivalent: "").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "退出 DockKeys", action: #selector(quit), keyEquivalent: "q").target = self
+        menu.addItem(withTitle: L10n.tr("Quit DockKeys"), action: #selector(quit), keyEquivalent: "q").target = self
         statusItem?.menu = menu
     }
 
@@ -389,9 +424,9 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         renderingTabs = true
         defer { renderingTabs = false }
         for item in tabs.tabViewItems { tabs.removeTabViewItem(item) }
-        addTab("automatic", "按 Dock 顺序", automaticPane())
-        addTab("manual", "自己指定", manualPane())
-        addTab("general", "通用", generalPane())
+        addTab("automatic", L10n.tr("Dock Order"), automaticPane())
+        addTab("manual", L10n.tr("Custom Bindings"), manualPane())
+        addTab("general", L10n.tr("General"), generalPane())
         tabs.selectTabViewItem(withIdentifier: selected)
         updateNavigation(); refreshStatus()
         if let focusID, let replacement = SettingsUI.findView(withIdentifier: focusID, in: window.contentView!) {
@@ -432,15 +467,15 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         let title: String
         let detail: String
         if let target {
-            title = live ? (quickStart.stage == .hide ? "再按一次，隐藏 \(target.application.name)" : "按下快捷键，打开 \(target.application.name)") : (configuration.enabled ? "恢复快捷键后，即可打开应用" : "启用快捷键，即可打开应用")
-            detail = live || !configuration.enabled ? (quickStart.stage == .hide ? "应用在前台时，同一快捷键可将它隐藏。" : "应用显示后，再按同一快捷键即可隐藏。") : "请先处理窗口底部提示的问题，再刷新映射。"
+            title = live ? (quickStart.stage == .hide ? L10n.tr("Press again to hide %@", target.application.name) : L10n.tr("Press the shortcut to open %@", target.application.name)) : (configuration.enabled ? L10n.tr("Resume shortcuts to open apps") : L10n.tr("Enable shortcuts to open apps"))
+            detail = live || !configuration.enabled ? (quickStart.stage == .hide ? L10n.tr("Use the same shortcut to hide the foreground app.") : L10n.tr("Press it again to hide the app.")) : L10n.tr("Resolve the issue shown below, then refresh the mappings.")
         } else {
-            title = "先设置一个可用的快捷键"
-            detail = "启用 Dock 自动映射，或添加手动绑定。详情见窗口底部提示。"
+            title = L10n.tr("Set up an available shortcut first")
+            detail = L10n.tr("Turn on automatic mapping or add a manual binding. See the message below for details.")
         }
         let heading = SettingsUI.text(title, size: 14, weight: .semibold)
         heading.setAccessibilityIdentifier("onboarding.prompt")
-        let firstKeyNote = target.map { configuration.automaticEnabled && $0.shortcut.keyCode == DockMapping.keyCodes[0] ? " 首键位于数字 1 左侧。" : "" } ?? ""
+        let firstKeyNote = target.map { configuration.automaticEnabled && $0.shortcut.keyCode == DockMapping.keyCodes[0] ? L10n.tr(" The first key is left of 1.") : "" } ?? ""
         let note = SettingsUI.text(detail + firstKeyNote, size: 11, secondary: true)
         var controls: [NSView] = []
         if let target {
@@ -454,10 +489,10 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         }
         controls += [SettingsUI.vertical([heading, note], spacing: 4), SettingsUI.spacer()]
         if target != nil && !configuration.enabled {
-            let enable = ActionButton("启用快捷键") { [weak self] in self?.toggleEnabled() }
+            let enable = ActionButton(L10n.tr("Enable Shortcuts")) { [weak self] in self?.toggleEnabled() }
             enable.setAccessibilityIdentifier("onboarding.enable"); controls.append(enable)
         }
-        let dismiss = ActionButton("知道了") { [weak self] in self?.finishOnboarding() }
+        let dismiss = ActionButton(L10n.tr("Got It")) { [weak self] in self?.finishOnboarding() }
         dismiss.setAccessibilityIdentifier("onboarding.skip"); controls.append(dismiss)
         return SettingsUI.group([SettingsUI.horizontal(controls)])
     }
@@ -476,7 +511,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
             SettingsUI.horizontal([QuietKeyView("fn", width: 52), key("⌃", "Control", Shortcut.control, 84), key("⌥", "Option", Shortcut.option, 84), key("⌘", "Command", Shortcut.command, 92)], spacing: 8)
         ], spacing: 3)
         let names = [("Control", Shortcut.control), ("Option", Shortcut.option), ("Shift", Shortcut.shift), ("Command", Shortcut.command)].filter { configuration.automaticModifiers & $0.1 != 0 }.map { $0.0 }.joined(separator: " + ")
-        let keyArea = SettingsUI.vertical([SettingsUI.text("选择要按住的键", size: 16, weight: .semibold), keyboard, SettingsUI.text("已选 \(names)，可组合使用", size: 11, secondary: true)], spacing: 10)
+        let keyArea = SettingsUI.vertical([SettingsUI.text(L10n.tr("Choose which keys to hold"), size: 16, weight: .semibold), keyboard, SettingsUI.text(L10n.tr("Selected: %@", names), size: 11, secondary: true)], spacing: 10)
         keyArea.widthAnchor.constraint(equalToConstant: 336).isActive = true
         let samplePosition = apps.indices.prefix(DockMapping.keyCodes.count).first { !configuration.disabledPositions.contains($0) }
         let sampleCode = samplePosition.map { DockMapping.keyCodes[$0] } ?? DockMapping.keyCodes[0]
@@ -484,27 +519,27 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         let journey = DockJourneyView(shortcut: KeyLabels.text(Shortcut(keyCode: sampleCode, modifiers: configuration.automaticModifiers)), images: sampleApps.map { NSWorkspace.shared.icon(forFile: $0.path) })
         let firstKey = KeyLabels.text(Shortcut(keyCode: DockMapping.keyCodes[0], modifiers: configuration.automaticModifiers))
         let secondKey = KeyLabels.text(Shortcut(keyCode: DockMapping.keyCodes[1], modifiers: configuration.automaticModifiers))
-        let rule = SettingsUI.text("\(firstKey) 打开 Dock 中第一个应用，\(secondKey) 打开第二个，依此类推。", size: 13)
+        let rule = SettingsUI.text(L10n.tr("%@ opens the first Dock app, %@ the second, and so on.", firstKey, secondKey), size: 13)
         rule.setAccessibilityIdentifier("dock.mappingRule")
         let hero = SettingsUI.group([SettingsUI.horizontal([keyArea, SettingsUI.spacer(), journey], spacing: 12), rule])
         hero.alphaValue = configuration.automaticEnabled ? 1 : 0.55
-        let toggle = ActionButton("启用 Dock 自动映射", checked: configuration.automaticEnabled) { [weak self] in
+        let toggle = ActionButton(L10n.tr("Automatic Dock Mapping"), checked: configuration.automaticEnabled) { [weak self] in
             guard let self else { return }; var next = self.configuration; next.automaticEnabled.toggle(); self.commit(next)
         }
         let refresh = ActionButton("") { [weak self] in self?.readDockAndReconcile(force: true) }
-        refresh.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "刷新 Dock")
-        refresh.isBordered = false; refresh.toolTip = "刷新 Dock"; refresh.setAccessibilityIdentifier("dock.refresh")
+        refresh.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: L10n.tr("Refresh Dock"))
+        refresh.isBordered = false; refresh.toolTip = L10n.tr("Refresh Dock"); refresh.setAccessibilityIdentifier("dock.refresh")
         var views: [NSView] = []
         if let notice = conflictNotice(automatic: true) { views.append(notice) }
         if let hint = quickStartHint() { views.append(hint) }
         let previewOnly = !configuration.enabled || runtimePauseReason != nil
-        views += [hero, SettingsUI.horizontal([SettingsUI.text("Dock 应用与快捷键" + (previewOnly ? " · 预览" : ""), size: 14, weight: .semibold), SettingsUI.spacer(), toggle, refresh])]
+        views += [hero, SettingsUI.horizontal([SettingsUI.text(L10n.tr("Dock Apps and Shortcuts") + (previewOnly ? L10n.tr(" · Preview") : ""), size: 14, weight: .semibold), SettingsUI.spacer(), toggle, refresh])]
         toggle.setAccessibilityIdentifier("dock.automaticEnabled")
         if !configuration.automaticEnabled {
-            views.append(SettingsUI.text("自动映射已停用 · 下方为保存的键位预览，手动绑定仍可使用。重新启用后按当前 Dock 顺序恢复。", size: 12, secondary: true))
+            views.append(SettingsUI.text(L10n.tr("Automatic mapping is off. These are saved mappings; manual bindings still work. Turn it on to use the current Dock order."), size: 12, secondary: true))
         }
         let visible = Array(apps.prefix(DockMapping.keyCodes.count))
-        if visible.isEmpty { views.append(SettingsUI.group([SettingsUI.text("还没有读到 Dock 应用", size: 14, weight: .medium), SettingsUI.text("点击刷新，或在手动绑定中添加应用。", size: 12, secondary: true)])) }
+        if visible.isEmpty { views.append(SettingsUI.group([SettingsUI.text(L10n.tr("No Dock apps found yet"), size: 14, weight: .medium), SettingsUI.text(L10n.tr("Refresh the Dock, or add an app in Manual."), size: 12, secondary: true)])) }
         for start in stride(from: 0, to: visible.count, by: 6) {
             var tiles: [NSView] = []
             for position in start..<min(start + 6, visible.count) {
@@ -528,23 +563,23 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
                     if active { next.disabledPositions.insert(position) } else { next.disabledPositions.remove(position) }
                     self.commit(next)
                 }
-                toggle.setAccessibilityLabel("启用 Dock 第\(position + 1)项：\(app.name)")
+                toggle.setAccessibilityLabel(L10n.tr("Enable Dock position %ld: %@", position + 1, app.name))
                 toggle.setAccessibilityIdentifier("dock.position.\(position)")
                 toggle.isEnabled = configuration.automaticEnabled
                 let tile = NSStackView(views: [badge, image, name, toggle]); tile.orientation = .vertical; tile.alignment = .centerX; tile.spacing = 4
                 badge.widthAnchor.constraint(equalTo: tile.widthAnchor).isActive = true
                 tile.toolTip = app.name + " · " + KeyLabels.text(shortcut) + (applicationIssue.map { "\n" + $0 } ?? "")
-                if applicationIssue != nil { badge.textColor = .systemOrange; name.stringValue = app.name + " · 不可用" }
-                if conflict { badge.textColor = .systemOrange; name.textColor = .systemOrange; tile.toolTip = (tile.toolTip ?? "") + "\n快捷键冲突，请修改或停用其中一项。" }
+                if applicationIssue != nil { badge.textColor = .systemOrange; name.stringValue = app.name + L10n.tr(" · Unavailable") }
+                if conflict { badge.textColor = .systemOrange; name.textColor = .systemOrange; tile.toolTip = (tile.toolTip ?? "") + L10n.tr("\nShortcut conflict. Change or disable one binding.") }
                 tiles.append(tile)
             }
             while tiles.count < 6 { tiles.append(NSView()) }
             let gridRow = SettingsUI.horizontal(tiles, spacing: 8); gridRow.distribution = .fillEqually; gridRow.alignment = .top
             views.append(gridRow)
         }
-        var hint = "首键位于数字 1 左侧，其后依次为 1～0。取消勾选可停用对应快捷键。"
+        var hint = L10n.tr("Start with the key left of 1, followed by 1–0. Uncheck an app to disable its shortcut.")
         if apps.count > DockMapping.keyCodes.count {
-            hint += "\n自动映射支持前 11 个 Dock 应用。" + apps.dropFirst(DockMapping.keyCodes.count).map(\.name).joined(separator: "、") + "可在“手动绑定”中设置快捷键。"
+            hint += L10n.tr("\nAutomatic mapping covers the first 11 Dock apps. ") + apps.dropFirst(DockMapping.keyCodes.count).map(\.name).joined(separator: L10n.tr("list.separator")) + L10n.tr(" can be assigned shortcuts in Manual.")
         }
         views.append(SettingsUI.text(hint, size: 11, secondary: true))
         return pane(views)
@@ -570,42 +605,54 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         var views: [NSView] = []
         if let notice = conflictNotice(automatic: false) { views.append(notice) }
         if !configuration.automaticEnabled, let hint = quickStartHint() { views.append(hint) }
-        views += [SettingsUI.text("你的应用，你的快捷键", size: 16, weight: .semibold), list]
-        if !configuration.manual.isEmpty { views.append(SettingsUI.text("点击右侧快捷键直接修改。应用不必固定在 Dock 中。", size: 12, secondary: true)) }
+        views += [SettingsUI.text(L10n.tr("Your Apps, Your Shortcuts"), size: 16, weight: .semibold), list]
+        if !configuration.manual.isEmpty { views.append(SettingsUI.text(L10n.tr("Click a shortcut to edit it. Apps do not need to be pinned to the Dock."), size: 12, secondary: true)) }
         return pane(views)
     }
 
     private func generalPane() -> NSView {
+        let language = NSPopUpButton(frame: .zero, pullsDown: false)
+        let choices: [(InterfaceLanguage, String)] = [(.system, L10n.tr("Follow System")), (.simplifiedChinese, "简体中文"), (.english, "English")]
+        for (preference, title) in choices { language.addItem(withTitle: title); language.lastItem?.representedObject = preference.rawValue }
+        language.selectItem(at: choices.firstIndex { $0.0 == L10n.preference } ?? 0)
+        language.target = self; language.action = #selector(changeLanguage(_:))
+        language.setAccessibilityIdentifier("settings.language"); language.setAccessibilityLabel(L10n.tr("Interface language"))
+        language.widthAnchor.constraint(equalToConstant: 200).isActive = true
+        let languageGroup = SettingsUI.group([
+            SettingsUI.horizontal([SettingsUI.text(L10n.tr("Language"), weight: .medium), SettingsUI.spacer(), language]),
+            SettingsUI.text(L10n.tr("The interface updates immediately. System dialogs use the selected language after reopening DockKeys."), size: 12, secondary: true)
+        ])
         let service = SMAppService.mainApp
-        let login = ActionButton("登录时启动", checked: service.status == .enabled || service.status == .requiresApproval) { [weak self] in
+        let login = ActionButton(L10n.tr("Launch at Login"), checked: service.status == .enabled || service.status == .requiresApproval) { [weak self] in
             guard let self else { return }
             do {
                 if service.status == .enabled || service.status == .requiresApproval { try service.unregister() } else { try service.register() }
-                self.message = service.status == .requiresApproval ? "请在系统设置的登录项中批准 DockKeys。" : "已更新登录启动状态。"
-            } catch { self.message = "登录启动未生效：\(error.localizedDescription)" }
+                self.message = service.status == .requiresApproval ? L10n.tr("Allow DockKeys in Login Items in System Settings.") : L10n.tr("Login launch settings updated.")
+            } catch { self.message = L10n.tr("Could not update login launch: %@", error.localizedDescription) }
             self.render()
         }
-        let icon = ActionButton("显示菜单栏图标", checked: configuration.showMenuBarIcon) { [weak self] in
+        let icon = ActionButton(L10n.tr("Show Menu Bar Icon"), checked: configuration.showMenuBarIcon) { [weak self] in
             guard let self else { return }; var next = self.configuration; next.showMenuBarIcon.toggle(); self.commit(next)
         }
         let loginState: String
         switch service.status {
-        case .enabled: loginState = "已开启，下次登录时自动运行。"
-        case .requiresApproval: loginState = "等待批准，请在系统登录项中允许 DockKeys。"
-        case .notRegistered: loginState = "已关闭，登录时不会自动运行。"
-        case .notFound: loginState = "系统暂未找到此登录项，可开启后检查系统设置。"
-        @unknown default: loginState = "请到系统登录项查看当前状态。"
+        case .enabled: loginState = L10n.tr("Enabled. DockKeys will launch when you log in.")
+        case .requiresApproval: loginState = L10n.tr("Approval needed. Allow DockKeys in Login Items.")
+        case .notRegistered: loginState = L10n.tr("Disabled. DockKeys will not launch when you log in.")
+        case .notFound: loginState = L10n.tr("The login item was not found. Enable it and check System Settings.")
+        @unknown default: loginState = L10n.tr("Check Login Items in System Settings for the current status.")
         }
-        let guide = ActionButton("再次查看使用引导…") { [weak self] in self?.showOnboarding() }
+        let guide = ActionButton(L10n.tr("Show Quick Start…")) { [weak self] in self?.showOnboarding() }
         guide.setAccessibilityIdentifier("onboarding.reopen")
-        var views: [NSView] = [SettingsUI.horizontal([SettingsUI.heading("通用", detail: "启动、菜单栏与本地配置。"), SettingsUI.spacer(), guide]),
-            SettingsUI.text("启动与显示", size: 12, weight: .semibold, secondary: true),
-            SettingsUI.group([login, SettingsUI.text(loginState, size: 12, secondary: true), SettingsUI.horizontal([ActionButton("打开系统登录项…") { SMAppService.openSystemSettingsLoginItems() }, SettingsUI.spacer()]), SettingsUI.separator(), icon,
-                SettingsUI.text("隐藏菜单栏图标后，重新打开 DockKeys 即可返回设置。关闭窗口会继续在后台运行。", size: 12, secondary: true)]),
-            SettingsUI.text("数据与隐私", size: 12, weight: .semibold, secondary: true),
-            SettingsUI.group([SettingsUI.text("设置只保存在这台 Mac 上", weight: .medium), SettingsUI.text("无需账户，无云同步，不记录输入或应用使用历史。", size: 12, secondary: true), SettingsUI.separator(), SettingsUI.horizontal([ActionButton("备份配置并恢复默认…") { [weak self] in self?.resetConfiguration() }, SettingsUI.spacer()])]),
-            SettingsUI.text("DockKeys 0.1.0 · 首版完全免费\nApple Silicon · macOS 15.2 起开发，目前已验证 macOS 27.2", size: 11, secondary: true)]
-        if let loadError { views.append(SettingsUI.text("配置读取错误：\(loadError)", size: 12)) }
+        var views: [NSView] = [SettingsUI.horizontal([SettingsUI.heading(L10n.tr("General"), detail: L10n.tr("Startup, menu bar, and local settings.")), SettingsUI.spacer(), guide]),
+            languageGroup,
+            SettingsUI.text(L10n.tr("Startup and Display"), size: 12, weight: .semibold, secondary: true),
+            SettingsUI.group([login, SettingsUI.text(loginState, size: 12, secondary: true), SettingsUI.horizontal([ActionButton(L10n.tr("Open Login Items…")) { SMAppService.openSystemSettingsLoginItems() }, SettingsUI.spacer()]), SettingsUI.separator(), icon,
+                SettingsUI.text(L10n.tr("If the menu bar icon is hidden, reopen DockKeys to return here. Closing this window keeps shortcuts running."), size: 12, secondary: true)]),
+            SettingsUI.text(L10n.tr("Data and Privacy"), size: 12, weight: .semibold, secondary: true),
+            SettingsUI.group([SettingsUI.text(L10n.tr("Settings stay on this Mac"), weight: .medium), SettingsUI.text(L10n.tr("No account or cloud sync. Keystrokes and app usage history are not recorded."), size: 12, secondary: true), SettingsUI.separator(), SettingsUI.horizontal([ActionButton(L10n.tr("Back Up and Reset Settings…")) { [weak self] in self?.resetConfiguration() }, SettingsUI.spacer()])]),
+            SettingsUI.text(L10n.tr("DockKeys 0.1.0 · Free, with no time limit\nApple Silicon · Developed for macOS 15.2+, verified on macOS 27.2"), size: 11, secondary: true)]
+        if let loadError { views.append(SettingsUI.text(L10n.tr("Settings error: %@", loadError.localizedDescription), size: 12)) }
         return pane(views)
     }
 
@@ -613,9 +660,11 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         recording = true; center?.clear(); refreshStatus()
         defer { recording = false; readDockAndReconcile(force: true) }
         let panel = NSOpenPanel(); panel.allowedContentTypes = [.applicationBundle]; panel.allowsMultipleSelection = false
+        panel.title = L10n.tr("Choose an application")
+        panel.prompt = L10n.tr("Choose")
         panel.canChooseFiles = true; panel.canChooseDirectories = false; panel.directoryURL = URL(fileURLWithPath: "/Applications")
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard let bundleID = ApplicationIdentity.bundleIdentifier(at: url) else { message = "请选择具有有效身份的 Mac 应用。"; refreshStatus(); return }
+        guard let bundleID = ApplicationIdentity.bundleIdentifier(at: url) else { message = L10n.tr("Choose a Mac app with a valid bundle identity."); refreshStatus(); return }
         do {
             let bookmark = try url.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: nil, relativeTo: nil)
             let app = ApplicationReference(bundleID: bundleID, path: url.path, name: url.deletingPathExtension().lastPathComponent, bookmark: bookmark)
@@ -625,15 +674,15 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
                 commit(next)
                 _ = entry
             } else { record(app, editing: nil, initial: nil) }
-        } catch { message = "无法保存应用访问授权：\(error.localizedDescription)"; refreshStatus() }
+        } catch { message = L10n.tr("Could not save access to the app: %@", error.localizedDescription); refreshStatus() }
     }
 
     private func record(_ app: ApplicationReference, editing id: UUID?, initial: Shortcut?) {
         recording = true; center?.clear(); refreshStatus()
-        let alert = NSAlert(); alert.messageText = "为 \(app.name) 设置快捷键"
-        alert.informativeText = "按下包含 Command、Option、Control 或 Shift 的组合键。录入期间已暂时释放全局快捷键；Esc 取消。"
-        alert.addButton(withTitle: "保存"); alert.addButton(withTitle: "取消"); alert.buttons[1].keyEquivalent = "\u{1b}"
-        let field = NSTextField(labelWithString: initial.map(KeyLabels.text) ?? "等待按键…"); field.font = .monospacedSystemFont(ofSize: 24, weight: .medium)
+        let alert = NSAlert(); alert.messageText = L10n.tr("Set a shortcut for %@", app.name)
+        alert.informativeText = L10n.tr("Press a combination using Command, Option, Control, or Shift. Global shortcuts are released while recording. Press Esc to cancel.")
+        alert.addButton(withTitle: L10n.tr("Save")); alert.addButton(withTitle: L10n.tr("Cancel")); alert.buttons[1].keyEquivalent = "\u{1b}"
+        let field = NSTextField(labelWithString: initial.map(KeyLabels.text) ?? L10n.tr("Waiting for keys…")); field.font = .monospacedSystemFont(ofSize: 24, weight: .medium)
         field.frame = NSRect(x: 0, y: 0, width: 400, height: 45); alert.accessoryView = field
         var captured = initial
         alert.buttons[0].isEnabled = captured != nil
@@ -643,7 +692,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
             if event.keyCode == 53 || (modifiers == 0 && [36,48,76].contains(event.keyCode)) { return event }
             let key = Shortcut(keyCode: UInt32(event.keyCode), modifiers: modifiers)
             guard key.isValid, !key.isReservedByDockKeys else {
-                field.stringValue = "此组合不可用，请换一个"; captured = nil; alert.buttons[0].isEnabled = false; return nil
+                field.stringValue = L10n.tr("Choose a different shortcut"); captured = nil; alert.buttons[0].isEnabled = false; return nil
             }
             captured = key; field.stringValue = KeyLabels.text(key); alert.buttons[0].isEnabled = true
             return nil
@@ -663,11 +712,11 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     }
 
     private func resetConfiguration() {
-        let alert = NSAlert(); alert.messageText = "备份配置并恢复默认？"
-        alert.informativeText = "原配置会保留为备份。快捷键将暂停，手动列表清空；系统登录启动设置不会被自动改变。"
-        alert.addButton(withTitle: "备份并恢复"); alert.addButton(withTitle: "取消")
+        let alert = NSAlert(); alert.messageText = L10n.tr("Back up and reset settings?")
+        alert.informativeText = L10n.tr("Your settings file will be kept as a backup. Shortcuts will pause and manual bindings will be removed. Login launch settings will stay unchanged.")
+        alert.addButton(withTitle: L10n.tr("Back Up and Reset")); alert.addButton(withTitle: L10n.tr("Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        do { try store.backupAndReset(); configuration = Configuration(); loadError = nil; message = "已备份并恢复默认。"; reconcile(); render() }
+        do { try store.backupAndReset(); configuration = Configuration(); loadError = nil; message = L10n.tr("Settings backed up and reset."); reconcile(); render() }
         catch { message = error.localizedDescription; refreshStatus() }
     }
 }

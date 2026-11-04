@@ -3,6 +3,8 @@
 <key>CFBundleName</key><string>DockKeys</string>
 <key>CFBundleIconFile</key><string>DockKeys.icns</string>
 <key>CFBundleDisplayName</key><string>DockKeys</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
 <key>CFBundleExecutable</key><string>DockKeys</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>

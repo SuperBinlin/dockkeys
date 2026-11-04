@@ -18,7 +18,7 @@ final class ManualBindingsList: NSView, NSTableViewDataSource, NSTableViewDelega
     init(entries: [ManualBinding], selectedID: UUID?, conflictingIDs: Set<UUID> = [], onSelect: @escaping (UUID?) -> Void, onAdd: @escaping () -> Void, onEdit: @escaping (ManualBinding) -> Void, onToggle: @escaping (ManualBinding) -> Void, onReplace: @escaping (ManualBinding) -> Void, onRemove: @escaping (ManualBinding) -> Void) {
         self.entries = entries; self.onSelect = onSelect; self.onAdd = onAdd; self.onEdit = onEdit; self.onToggle = onToggle; self.onReplace = onReplace; self.onRemove = onRemove
         self.conflictingIDs = conflictingIDs
-        remove = ActionButton("−") {}; replace = ActionButton("更换应用…") {}
+        remove = ActionButton("−") {}; replace = ActionButton(L10n.tr("Replace App…")) {}
         super.init(frame: .zero)
         table.dataSource = self; table.delegate = self
         table.target = self; table.doubleAction = #selector(editSelected)
@@ -30,7 +30,7 @@ final class ManualBindingsList: NSView, NSTableViewDataSource, NSTableViewDelega
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         for (identifier, width) in [("application", CGFloat(300)), ("shortcut", CGFloat(190)), ("enabled", CGFloat(64))] {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(identifier)); column.width = width
-            column.title = ["application": "应用", "shortcut": "快捷键", "enabled": "启用"][identifier]!
+            column.title = ["application": L10n.tr("App"), "shortcut": L10n.tr("Shortcuts"), "enabled": L10n.tr("Enabled")][identifier]!
             column.resizingMask = identifier == "application" ? .autoresizingMask : []
             column.minWidth = identifier == "application" ? 160 : width
             table.addTableColumn(column)
@@ -43,20 +43,20 @@ final class ManualBindingsList: NSView, NSTableViewDataSource, NSTableViewDelega
         scroll.documentView = table
         scroll.wantsLayer = true; scroll.layer?.cornerRadius = 13
         let add = ActionButton("+") { [weak self] in self?.onAdd() }
-        add.setAccessibilityIdentifier("manual.add"); add.setAccessibilityLabel("添加应用"); add.toolTip = "添加应用"
+        add.setAccessibilityIdentifier("manual.add"); add.setAccessibilityLabel(L10n.tr("Add an app")); add.toolTip = L10n.tr("Add an app")
         remove.perform = { [weak self] in guard let self, let entry = self.selected else { return }; self.onRemove(entry) }
-        remove.setAccessibilityIdentifier("manual.remove"); remove.setAccessibilityLabel("移除选中的应用"); remove.toolTip = "移除选中的应用"
+        remove.setAccessibilityIdentifier("manual.remove"); remove.setAccessibilityLabel(L10n.tr("Remove the selected app")); remove.toolTip = L10n.tr("Remove the selected app")
         for button in [add, remove] { button.bezelStyle = .smallSquare; button.font = .systemFont(ofSize: 18); button.widthAnchor.constraint(equalToConstant: 32).isActive = true; button.heightAnchor.constraint(equalToConstant: 26).isActive = true }
         replace.perform = { [weak self] in guard let self, let entry = self.selected else { return }; self.onReplace(entry) }
         remove.isEnabled = false; replace.isEnabled = false
-        let controls = SettingsUI.horizontal([SettingsUI.horizontal([add, remove], spacing: 0), SettingsUI.text("添加或移除应用", size: 11, secondary: true), SettingsUI.spacer(), replace], spacing: 10)
+        let controls = SettingsUI.horizontal([SettingsUI.horizontal([add, remove], spacing: 0), SettingsUI.text(L10n.tr("Add or remove apps"), size: 11, secondary: true), SettingsUI.spacer(), replace], spacing: 10)
         let listArea: NSView
         if entries.isEmpty {
             let surface = SettingsSurface()
-            let title = SettingsUI.text("添加第一个应用", size: 17, weight: .semibold)
-            let detail = SettingsUI.text("选择应用，再为它设置一个快捷键。", size: 12, secondary: true)
+            let title = SettingsUI.text(L10n.tr("Add your first app"), size: 17, weight: .semibold)
+            let detail = SettingsUI.text(L10n.tr("Choose an app, then assign a shortcut."), size: 12, secondary: true)
             title.alignment = .center; detail.alignment = .center
-            let button = ActionButton("添加应用…") { [weak self] in self?.onAdd() }
+            let button = ActionButton(L10n.tr("Add App…")) { [weak self] in self?.onAdd() }
             button.setAccessibilityIdentifier("manual.emptyAdd")
             let left = SettingsUI.spacer(), right = SettingsUI.spacer()
             let actions = SettingsUI.horizontal([left, button, right])
@@ -100,12 +100,12 @@ final class ManualBindingsList: NSView, NSTableViewDataSource, NSTableViewDelega
             button.bezelStyle = .rounded; button.controlSize = .large
             button.heightAnchor.constraint(equalToConstant: 32).isActive = true
             button.font = .monospacedSystemFont(ofSize: button.title.count > 14 ? 11 : 14, weight: .medium)
-            button.toolTip = "点击修改快捷键"; button.setAccessibilityLabel("修改 \(entry.application.name) 的快捷键")
+            button.toolTip = L10n.tr("Click to edit the shortcut"); button.setAccessibilityLabel(L10n.tr("Edit the shortcut for %@", entry.application.name))
             return centered(button, inset: 12)
         }
         if tableColumn?.identifier.rawValue == "enabled" {
             let toggle = ActionButton("", checked: entry.enabled) { [weak self] in self?.onToggle(entry) }
-            toggle.setAccessibilityLabel("启用 \(entry.application.name) 的绑定")
+            toggle.setAccessibilityLabel(L10n.tr("Enable the binding for %@", entry.application.name))
             return centered(toggle, inset: 18)
         }
         let image = NSImageView(image: NSWorkspace.shared.icon(forFile: entry.application.path))
@@ -115,9 +115,9 @@ final class ManualBindingsList: NSView, NSTableViewDataSource, NSTableViewDelega
         var text: [NSView] = [name]
         if conflictingIDs.contains(entry.id) {
             name.textColor = .systemOrange
-            let conflict = SettingsUI.text("快捷键冲突，请修改或停用", size: 11); conflict.textColor = .systemOrange; text.append(conflict)
+            let conflict = SettingsUI.text(L10n.tr("Shortcut conflict: change or disable it"), size: 11); conflict.textColor = .systemOrange; text.append(conflict)
         }
-        if (try? AppResolver.resolve(entry.application)) == nil { let error = SettingsUI.text("应用不可用，请重新选择", size: 11); error.textColor = .systemOrange; text.append(error) }
+        if (try? AppResolver.resolve(entry.application)) == nil { let error = SettingsUI.text(L10n.tr("App unavailable. Select it again."), size: 11); error.textColor = .systemOrange; text.append(error) }
         let content = SettingsUI.horizontal([image, SettingsUI.vertical(text, spacing: 3)], spacing: 12)
         let cell = NSTableCellView(); cell.textField = name; cell.imageView = image
         content.translatesAutoresizingMaskIntoConstraints = false; cell.addSubview(content)

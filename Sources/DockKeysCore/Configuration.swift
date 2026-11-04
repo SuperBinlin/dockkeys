@@ -55,6 +55,7 @@ public struct PlannedBinding: Equatable, Sendable {
 }
 
 public enum ConfigurationError: Error, LocalizedError {
+    case invalidData
     case unsupportedVersion(Int)
     case invalidShortcut(String)
     case conflict(String, String)
@@ -62,11 +63,12 @@ public enum ConfigurationError: Error, LocalizedError {
     case duplicateID
     public var errorDescription: String? {
         switch self {
-        case .unsupportedVersion(let version): return "配置版本 \(version) 暂不支持，原文件已保留。"
-        case .invalidShortcut(let name): return "\(name)：快捷键无效或与必要的系统／设置操作冲突。"
-        case .conflict(let a, let b): return "快捷键冲突：\(a) 与 \(b)。请先停用其中一项或更换按键。"
-        case .invalidApplication(let name): return "应用身份无效：\(name)"
-        case .duplicateID: return "配置包含重复条目 ID。"
+        case .invalidData: return L10n.tr("The settings file is invalid. The original was kept. Back up and reset it.")
+        case .unsupportedVersion(let version): return L10n.tr("Settings version %ld is not supported. The original file was kept.", version)
+        case .invalidShortcut(let name): return L10n.tr("%@: the shortcut is invalid or reserved for system or settings actions.", name)
+        case .conflict(let a, let b): return L10n.tr("Shortcut conflict: %@ and %@. Disable one binding or choose a different shortcut.", a, b)
+        case .invalidApplication(let name): return L10n.tr("Invalid app identity: %@", name)
+        case .duplicateID: return L10n.tr("The settings contain duplicate binding IDs.")
         }
     }
 }
@@ -84,13 +86,13 @@ public enum BindingPlanner {
     public static func plan(_ configuration: Configuration, automaticApps: [ApplicationReference]) throws -> [PlannedBinding] {
         guard configuration.schemaVersion == 1 else { throw ConfigurationError.unsupportedVersion(configuration.schemaVersion) }
         guard configuration.automaticModifiers > 0, configuration.automaticModifiers & ~15 == 0 else {
-            throw ConfigurationError.invalidShortcut("自动模式")
+            throw ConfigurationError.invalidShortcut(L10n.tr("Automatic mode"))
         }
         guard Set(configuration.manual.map(\.id)).count == configuration.manual.count else { throw ConfigurationError.duplicateID }
         var result: [PlannedBinding] = []
         if configuration.automaticEnabled {
             for (position, app) in automaticApps.prefix(DockMapping.keyCodes.count).enumerated() where !configuration.disabledPositions.contains(position) {
-                result.append(PlannedBinding(shortcut: Shortcut(keyCode: DockMapping.keyCodes[position], modifiers: configuration.automaticModifiers), application: app, label: "Dock 第 \(position + 1) 项（\(app.name)）"))
+                result.append(PlannedBinding(shortcut: Shortcut(keyCode: DockMapping.keyCodes[position], modifiers: configuration.automaticModifiers), application: app, label: L10n.tr("Dock position %ld (%@)", position + 1, app.name)))
             }
         }
         for entry in configuration.manual {
@@ -100,7 +102,7 @@ public enum BindingPlanner {
             guard entry.shortcut.isValid, !entry.shortcut.isReservedByDockKeys else {
                 throw ConfigurationError.invalidShortcut(entry.application.name)
             }
-            if entry.enabled { result.append(PlannedBinding(shortcut: entry.shortcut, application: entry.application, label: "手动：\(entry.application.name)")) }
+            if entry.enabled { result.append(PlannedBinding(shortcut: entry.shortcut, application: entry.application, label: L10n.tr("Manual: %@", entry.application.name))) }
         }
         var owners: [Shortcut: String] = [:]
         for item in result {
@@ -117,7 +119,10 @@ public struct ConfigurationStore {
     public init(url: URL) { self.url = url }
     public func load() throws -> Configuration {
         guard FileManager.default.fileExists(atPath: url.path) else { return Configuration() }
-        let value = try JSONDecoder().decode(Configuration.self, from: Data(contentsOf: url))
+        let data = try Data(contentsOf: url)
+        let value: Configuration
+        do { value = try JSONDecoder().decode(Configuration.self, from: data) }
+        catch is DecodingError { throw ConfigurationError.invalidData }
         _ = try BindingPlanner.plan(value, automaticApps: [])
         return value
     }
