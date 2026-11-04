@@ -77,7 +77,7 @@ enum AppResolver {
 final class AppSwitcher {
     private var pending: Set<String> = []
     var onResult: ((String) -> Void)?
-    func toggle(_ app: ApplicationReference) {
+    func toggle(_ app: ApplicationReference, completion: ((ApplicationActionOutcome) -> Void)? = nil) {
         guard !pending.contains(app.bundleID) else { return }
         do {
             let scoped = try AppResolver.resolve(app)
@@ -91,6 +91,7 @@ final class AppSwitcher {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
                         _ = scoped
                         self?.onResult?(running.isHidden ? "已隐藏 \(app.name)" : "\(app.name) 尚未隐藏，请重试。")
+                        completion?(running.isHidden ? .hidden : .failed)
                     }
                     return
                 }
@@ -102,9 +103,10 @@ final class AppSwitcher {
                     _ = scoped
                     self?.pending.remove(app.bundleID)
                     self?.onResult?(error.map { "无法显示 \(app.name)：\($0.localizedDescription)" } ?? "已请求显示 \(app.name)")
+                    completion?(error == nil && running != nil ? .shown : .failed)
                 }
             }
-        } catch { onResult?(error.localizedDescription) }
+        } catch { onResult?(error.localizedDescription); completion?(.failed) }
     }
 }
 

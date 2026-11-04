@@ -40,6 +40,6 @@ P0 保留为实验参考；当前产品入口为 P1。
 - [界面设计与范围](docs/p2/settings-design.md)
 - [设置界面验证记录](docs/p2/settings-validation.md)
 
-继续使用 `bash Scripts/build-p1.sh` 构建。首次引导沿用设置界面的标志与键帽，用当前有效绑定展示按键与应用；可跳过，也可从通用设置及菜单重开。
+继续使用 `bash Scripts/build-p1.sh` 构建。首次引导直接在设置主页面提示按下当前快捷键：打开应用后提示再按隐藏，完成后自动收起；可跳过，也可从通用设置及菜单重开。
 
 - [首次引导与验证记录](docs/p2/onboarding-validation.md)
