@@ -14,7 +14,7 @@ final class AppSwitchFeedback {
     private var generation = UUID()
 
     init() {
-        panel = Panel(contentRect: NSRect(x: 0, y: 0, width: 144, height: 152),
+        panel = Panel(contentRect: NSRect(x: 0, y: 0, width: 168, height: 184),
                       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false; panel.backgroundColor = .clear
@@ -33,8 +33,8 @@ final class AppSwitchFeedback {
         }
         panel.contentView = surface
         icon.imageScaling = .scaleProportionallyUpOrDown
-        icon.frame = NSRect(x: 32, y: 48, width: 80, height: 80)
-        name.frame = NSRect(x: 12, y: 17, width: 120, height: 20)
+        icon.frame = NSRect(x: 28, y: 48, width: 112, height: 112)
+        name.frame = NSRect(x: 12, y: 17, width: 144, height: 20)
         name.alignment = .center; name.font = .systemFont(ofSize: 12, weight: .medium)
         name.lineBreakMode = .byTruncatingTail
         surface.addSubview(icon); surface.addSubview(name)
