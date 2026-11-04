@@ -84,12 +84,13 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         navigation = SettingsNavigationControl(labels: ["自动映射", "手动绑定"], trackingMode: .selectOne, target: self, action: #selector(changePage))
         navigation.segmentStyle = .rounded
         navigation.focusRingType = .none
-        navigation.widthAnchor.constraint(equalToConstant: 280).isActive = true
+        navigation.setContentHuggingPriority(.required, for: .horizontal)
+        navigation.setContentCompressionResistancePriority(.required, for: .horizontal)
         navigation.setAccessibilityIdentifier("settings.navigation")
         let logo = NSImageView(image: DockKeysBrand.image(size: 64))
         logo.widthAnchor.constraint(equalToConstant: 54).isActive = true; logo.heightAnchor.constraint(equalToConstant: 54).isActive = true
         logo.setAccessibilityLabel("DockKeys 标志")
-        let brand = SettingsUI.horizontal([logo, SettingsUI.vertical([SettingsUI.text("DockKeys", size: 24, weight: .bold), SettingsUI.text("按一下打开，再按一下隐藏。", size: 11, secondary: true)], spacing: 4)], spacing: 12)
+        let brand = SettingsUI.horizontal([logo, SettingsUI.vertical([SettingsUI.text("DockKeys", size: 24, weight: .bold), SettingsUI.text("用快捷键打开或隐藏应用", size: 11, secondary: true)], spacing: 4)], spacing: 12)
         status.font = .systemFont(ofSize: 11, weight: .medium)
         status.setAccessibilityIdentifier("runtime.status")
         enabled = NSSwitch(); enabled.target = self; enabled.action = #selector(toggleEnabled)
@@ -101,10 +102,12 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         generalButton.isBordered = false; generalButton.toolTip = "通用设置"; generalButton.setAccessibilityIdentifier("settings.general")
         generalButton.widthAnchor.constraint(equalToConstant: 28).isActive = true
         let header = SettingsUI.horizontal([brand, SettingsUI.spacer(), running, generalButton], spacing: 16)
-        let left = SettingsUI.spacer(), right = SettingsUI.spacer()
-        let navigationRow = SettingsUI.horizontal([left, navigation, right])
+        let navigationRow = NSView()
+        navigation.translatesAutoresizingMaskIntoConstraints = false; navigationRow.addSubview(navigation)
+        NSLayoutConstraint.activate([navigation.centerXAnchor.constraint(equalTo: navigationRow.centerXAnchor),
+            navigation.topAnchor.constraint(equalTo: navigationRow.topAnchor),
+            navigation.bottomAnchor.constraint(equalTo: navigationRow.bottomAnchor)])
         navigationRow.setContentHuggingPriority(.required, for: .vertical)
-        left.widthAnchor.constraint(equalTo: right.widthAnchor).isActive = true
         feedback.font = .systemFont(ofSize: 11); feedback.textColor = .secondaryLabelColor
         feedback.setAccessibilityIdentifier("runtime.feedback"); feedback.maximumNumberOfLines = 3
         let root = SettingsUI.vertical([header, navigationRow, tabs, SettingsUI.separator(), feedback], spacing: 18)
@@ -353,21 +356,24 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         let title: String
         let detail: String
         if let target {
-            title = live ? (quickStart.stage == .hide ? "再按一下，隐藏 \(target.application.name)" : "按一下，打开 \(target.application.name)") : (configuration.enabled ? "先恢复快捷键，再按一下" : "先启用快捷键，再按一下")
-            detail = live || !configuration.enabled ? (quickStart.stage == .hide ? "同一组键也能隐藏前台应用。" : "再按一次即可隐藏。") : "请先解决窗口底部提示的问题，再刷新映射。"
+            title = live ? (quickStart.stage == .hide ? "再按一次，隐藏 \(target.application.name)" : "按下快捷键，打开 \(target.application.name)") : (configuration.enabled ? "恢复快捷键后，即可打开应用" : "启用快捷键，即可打开应用")
+            detail = live || !configuration.enabled ? (quickStart.stage == .hide ? "应用在前台时，同一快捷键可将它隐藏。" : "应用显示后，再按同一快捷键即可隐藏。") : "请先处理窗口底部提示的问题，再刷新映射。"
         } else {
             title = "先设置一个可用的快捷键"
-            detail = "选择 Dock 映射，或添加手动绑定。错误原因可在窗口底部查看。"
+            detail = "启用 Dock 自动映射，或添加手动绑定。详情见窗口底部提示。"
         }
         let heading = SettingsUI.text(title, size: 14, weight: .semibold)
         heading.setAccessibilityIdentifier("onboarding.prompt")
-        let firstKeyNote = target.map { configuration.automaticEnabled && $0.shortcut.keyCode == DockMapping.keyCodes[0] ? " 首键是数字 1 左侧的键。" : "" } ?? ""
+        let firstKeyNote = target.map { configuration.automaticEnabled && $0.shortcut.keyCode == DockMapping.keyCodes[0] ? " 首键位于数字 1 左侧。" : "" } ?? ""
         let note = SettingsUI.text(detail + firstKeyNote, size: 11, secondary: true)
         var controls: [NSView] = []
         if let target {
-            let key = SettingsUI.text(KeyLabels.text(target.shortcut), size: 23, weight: .semibold)
-            key.font = .monospacedSystemFont(ofSize: 23, weight: .semibold); key.textColor = .controlAccentColor
-            key.alignment = .center; key.widthAnchor.constraint(equalToConstant: 88).isActive = true
+            let value = KeyLabels.explanation(target.shortcut)
+            let key = SettingsUI.text(value, size: 23, weight: .semibold)
+            let font = NSFont.monospacedSystemFont(ofSize: value.count > 14 ? 15 : (value.count > 7 ? 17 : 23), weight: .semibold)
+            key.font = font; key.textColor = .controlAccentColor
+            let width = min(220, max(88, (value as NSString).size(withAttributes: [.font: font]).width + 20))
+            key.alignment = .center; key.widthAnchor.constraint(equalToConstant: width).isActive = true
             controls.append(key)
         }
         controls += [SettingsUI.vertical([heading, note], spacing: 4), SettingsUI.spacer()]
@@ -394,19 +400,17 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
             SettingsUI.horizontal([QuietKeyView("fn", width: 52), key("⌃", "Control", Shortcut.control, 84), key("⌥", "Option", Shortcut.option, 84), key("⌘", "Command", Shortcut.command, 92)], spacing: 8)
         ], spacing: 3)
         let names = [("Control", Shortcut.control), ("Option", Shortcut.option), ("Shift", Shortcut.shift), ("Command", Shortcut.command)].filter { configuration.automaticModifiers & $0.1 != 0 }.map { $0.0 }.joined(separator: " + ")
-        let keyArea = SettingsUI.vertical([SettingsUI.text("用这组键，打开 Dock 应用", size: 16, weight: .semibold), keyboard, SettingsUI.text("已选择 \(names) · 可同时选择多个", size: 11, secondary: true)], spacing: 10)
+        let keyArea = SettingsUI.vertical([SettingsUI.text("选择要按住的键", size: 16, weight: .semibold), keyboard, SettingsUI.text("已选 \(names)，可组合使用", size: 11, secondary: true)], spacing: 10)
         keyArea.widthAnchor.constraint(equalToConstant: 336).isActive = true
         let samplePosition = apps.indices.prefix(DockMapping.keyCodes.count).first { !configuration.disabledPositions.contains($0) }
         let sampleCode = samplePosition.map { DockMapping.keyCodes[$0] } ?? DockMapping.keyCodes[0]
         let sampleApps = samplePosition.map { Array(apps[$0...].prefix(3)) } ?? Array(apps.prefix(3))
         let journey = DockJourneyView(shortcut: KeyLabels.text(Shortcut(keyCode: sampleCode, modifiers: configuration.automaticModifiers)), images: sampleApps.map { NSWorkspace.shared.icon(forFile: $0.path) })
-        let illustration = SettingsUI.vertical([journey, SettingsUI.text("选好按键，应用就位。", size: 11, secondary: true)], spacing: 8)
-        illustration.widthAnchor.constraint(equalToConstant: 220).isActive = true
         let firstKey = KeyLabels.explanation(Shortcut(keyCode: DockMapping.keyCodes[0], modifiers: configuration.automaticModifiers))
         let secondKey = KeyLabels.explanation(Shortcut(keyCode: DockMapping.keyCodes[1], modifiers: configuration.automaticModifiers))
         let rule = SettingsUI.text("\(firstKey) 打开 Dock 中第一个应用，\(secondKey) 打开第二个，依此类推。", size: 13)
         rule.setAccessibilityIdentifier("dock.mappingRule")
-        let hero = SettingsUI.group([SettingsUI.horizontal([keyArea, SettingsUI.spacer(), illustration], spacing: 12), rule])
+        let hero = SettingsUI.group([SettingsUI.horizontal([keyArea, SettingsUI.spacer(), journey], spacing: 12), rule])
         hero.alphaValue = configuration.automaticEnabled ? 1 : 0.55
         let toggle = ActionButton("启用 Dock 自动映射", checked: configuration.automaticEnabled) { [weak self] in
             guard let self else { return }; var next = self.configuration; next.automaticEnabled.toggle(); self.commit(next)
@@ -416,7 +420,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         refresh.isBordered = false; refresh.toolTip = "刷新 Dock"; refresh.setAccessibilityIdentifier("dock.refresh")
         var views: [NSView] = []
         if let hint = quickStartHint() { views.append(hint) }
-        views += [hero, SettingsUI.horizontal([SettingsUI.text("你的 Dock，这样打开", size: 14, weight: .semibold), SettingsUI.spacer(), toggle, refresh])]
+        views += [hero, SettingsUI.horizontal([SettingsUI.text("Dock 应用与快捷键", size: 14, weight: .semibold), SettingsUI.spacer(), toggle, refresh])]
         toggle.setAccessibilityIdentifier("dock.automaticEnabled")
         if !configuration.automaticEnabled {
             views.append(SettingsUI.text("自动映射已停用 · 下方为保存的键位预览，手动绑定仍可使用。重新启用后按当前 Dock 顺序恢复。", size: 12, secondary: true))
@@ -456,8 +460,10 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
             let gridRow = SettingsUI.horizontal(tiles, spacing: 8); gridRow.distribution = .fillEqually; gridRow.alignment = .top
             views.append(gridRow)
         }
-        var hint = "首个键位是数字 1 左侧的物理按键，然后为 1～0。取消应用下方的勾选可停用该位置。"
-        if apps.count > DockMapping.keyCodes.count { hint += "\n未分配：" + apps.dropFirst(DockMapping.keyCodes.count).map(\.name).joined(separator: "、") + "（超过 11 个键位）。" }
+        var hint = "首键位于数字 1 左侧，其后依次为 1～0。取消勾选可停用对应快捷键。"
+        if apps.count > DockMapping.keyCodes.count {
+            hint += "\n自动映射支持前 11 个 Dock 应用。" + apps.dropFirst(DockMapping.keyCodes.count).map(\.name).joined(separator: "、") + "可在“手动绑定”中设置快捷键。"
+        }
         views.append(SettingsUI.text(hint, size: 11, secondary: true))
         return pane(views)
     }
