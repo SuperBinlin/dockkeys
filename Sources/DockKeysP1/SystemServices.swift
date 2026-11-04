@@ -42,7 +42,7 @@ struct DockRead {
 }
 func readFixedDock() -> DockRead {
     guard let items = CFPreferencesCopyAppValue("persistent-apps" as CFString, "com.apple.dock" as CFString) as? [[String: Any]] else {
-        return DockRead(apps: [], error: "无法读取 Dock。当前构建需要 com.apple.dock 只读偏好例外。")
+        return DockRead(apps: [], error: "暂时无法读取 Dock 应用。请重启 DockKeys；也可关闭自动映射，继续使用手动绑定。")
     }
     let apps = DockMapping.applications(from: items).map {
         ApplicationReference(bundleID: ApplicationIdentity.bundleIdentifier(at: URL(fileURLWithPath: $0.path)) ?? "", path: $0.path, name: $0.name)

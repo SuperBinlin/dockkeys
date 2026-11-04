@@ -4,9 +4,11 @@ Apple Silicon Mac 上的原生快捷应用启动与显隐切换工具。
 
 默认使用 Command 加数字 1 左侧键及 1～0，按 Dock 应用顺序映射；也支持手动绑定。应用在前台时再次触发会隐藏，再按则显示。
 
+首版完全免费，无使用期限、订阅或付费解锁。
+
 ## 当前状态
 
-已实现 P0 最小原型，基础显隐与 Dock 重排经本机验证。P0 仍有待验证项，最低 macOS 与上架方案尚未定稿。
+P1 核心功能已完成本机重点验收，当前推进 P2 设置体验与首次引导。设置采用实时 Dock 映射、可操作键帽和原生手动绑定表格；最低支持系统与商店分发方案仍待进一步验证。
 
 ## 文档
 
@@ -32,3 +34,10 @@ GitHub：https://github.com/SuperBinlin/dockkeys
 - [验收结果与未验证项](docs/p1/validation.md)
 
 P0 保留为实验参考；当前产品入口为 P1。
+
+## P2 设置体验
+
+- [界面设计与范围](docs/p2/settings-design.md)
+- [设置界面验证记录](docs/p2/settings-validation.md)
+
+继续使用 `bash Scripts/build-p1.sh` 构建。首次引导另行适配，不包含在本次设置界面改造中。
