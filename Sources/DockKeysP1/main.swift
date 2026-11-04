@@ -35,6 +35,8 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     private var issues: [Shortcut: String] = [:]
     private var center: HotKeyCenter?
     private let switcher = AppSwitcher()
+    private let switchFeedback = AppSwitchFeedback()
+    private var switchRequest = UUID()
     private var store: ConfigurationStore!
     private var timer: Timer?
     private var recording = false
@@ -65,9 +67,20 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         switcher.onResult = { [weak self] in self?.message = $0; self?.refreshStatus() }
         center?.onPress = { [weak self] binding in
             guard let self else { return }
+            let request = UUID(); self.switchRequest = request
+            self.switchFeedback.dismiss()
+            let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
             let attempt = self.onboardingVisible ? self.quickStart.attempt(for: binding) : nil
             self.switcher.toggle(binding.application) { [weak self] outcome in
-                guard let self, self.onboardingVisible, let attempt else { return }
+                guard let self else { return }
+                if self.switchRequest == request, outcome == .shown,
+                   let running = NSWorkspace.shared.frontmostApplication,
+                   running.bundleIdentifier == binding.application.bundleID,
+                   let url = running.bundleURL, let screen {
+                    self.switchFeedback.show(name: running.localizedName ?? binding.application.name,
+                                             icon: NSWorkspace.shared.icon(forFile: url.path), on: screen)
+                }
+                guard self.onboardingVisible, let attempt else { return }
                 self.quickStart.receive(outcome, for: attempt)
                 if self.quickStart.stage == .completed { self.finishOnboarding() }
                 else { self.render() }
