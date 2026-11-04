@@ -24,7 +24,13 @@ final class AppSwitchFeedback {
         panel.isExcludedFromWindowsMenu = true
         let surface = NSVisualEffectView(frame: panel.contentView!.bounds)
         surface.material = .hudWindow; surface.blendingMode = .behindWindow; surface.state = .active
-        surface.wantsLayer = true; surface.layer?.cornerRadius = 24; surface.layer?.masksToBounds = true
+        // The material is composited behind the window; a CALayer clip alone does
+        // not define its shape. AppKit also uses this mask for the window shadow.
+        surface.maskImage = NSImage(size: surface.bounds.size, flipped: false) { rect in
+            NSColor.white.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 24, yRadius: 24).fill()
+            return true
+        }
         panel.contentView = surface
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.frame = NSRect(x: 32, y: 48, width: 80, height: 80)

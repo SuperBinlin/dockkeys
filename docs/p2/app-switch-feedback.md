@@ -7,3 +7,9 @@
 本机 macOS 27.2 / Apple Silicon 验证：42 项测试通过（37 Core + 5 System）；P1 构建、严格签名验证通过。新增原生窗口测试覆盖不抢焦点、鼠标穿透、屏幕内定位、连续替换和自动关闭。真实 Command + 数字 1 左侧键打开 Finder 时已截取提示，前台进程保持 Finder；原快捷键配置未改动。
 
 多显示器、全屏 Space、其他系统版本及辅助显示设置尚未真机验收。此次主审未执行独立审查。
+
+## 圆角露底修复
+
+用户报告提示四角间歇出现白底。原实现只设置 CALayer 圆角，现改用 NSVisualEffectView.maskImage 裁切材质，且由 AppKit 同步窗口阴影形状。参考 [Apple maskImage 文档](https://developer.apple.com/documentation/appkit/nsvisualeffectview/maskimage)。
+
+42 项回归通过；原生窗口测试增加遮罩四角 alpha=0、中心 alpha=1 的断言。修复版重复真实快捷键切换采集 3 张提示截图，每张四角像素 alpha 均为 0，前台仍为 Finder。此检查覆盖当前系统与外观，不能代替其他显示/辅助设置下的验证。修复前的间歇白角未稳定复现，按合成路径缺少材质遮罩处理；仍需观察用户原触发场景。
