@@ -19,6 +19,7 @@ final class ActionButton: NSButton {
 
 final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDelegate {
     private var configuration = Configuration()
+    private var onboardingVisible = !UserDefaults.standard.bool(forKey: "onboarding.completed")
     private var apps: [ApplicationReference] = []
     private var dockError: String?
     private var lastSuccessfulSync: Date?
@@ -44,6 +45,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     private var generalButton: ActionButton!
     private let feedback = NSTextField(wrappingLabelWithString: "")
     private var navigation: NSSegmentedControl!
+    private var navigationRow: NSStackView!
     private var message = "请先查看映射，确认后启用。"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -69,6 +71,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         window.setFrameAutosaveName("DockKeysSettingsVisual")
         window.backgroundColor = .windowBackgroundColor
         tabs.delegate = self; tabs.tabViewType = .noTabsNoBorder
+        tabs.setContentHuggingPriority(.init(1), for: .vertical)
         navigation = SettingsNavigationControl(labels: ["自动映射", "手动绑定"], trackingMode: .selectOne, target: self, action: #selector(changePage))
         navigation.segmentStyle = .rounded
         navigation.focusRingType = .none
@@ -90,7 +93,8 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         generalButton.widthAnchor.constraint(equalToConstant: 28).isActive = true
         let header = SettingsUI.horizontal([brand, SettingsUI.spacer(), running, generalButton], spacing: 16)
         let left = SettingsUI.spacer(), right = SettingsUI.spacer()
-        let navigationRow = SettingsUI.horizontal([left, navigation, right])
+        navigationRow = SettingsUI.horizontal([left, navigation, right])
+        navigationRow.setContentHuggingPriority(.required, for: .vertical)
         left.widthAnchor.constraint(equalTo: right.widthAnchor).isActive = true
         feedback.font = .systemFont(ofSize: 11); feedback.textColor = .secondaryLabelColor
         feedback.setAccessibilityIdentifier("runtime.feedback"); feedback.maximumNumberOfLines = 3
@@ -115,12 +119,14 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
     private func updateNavigation() {
         let selected = tabs.selectedTabViewItem?.identifier as? String
         navigation.selectedSegment = ["automatic", "manual"].firstIndex { $0 == selected } ?? -1
+        navigationRow.isHidden = selected == "onboarding"
         generalButton.contentTintColor = selected == "general" ? .controlAccentColor : .secondaryLabelColor
     }
 
     private func makeMainMenu() {
         let main = NSMenu(); let item = NSMenuItem(); let menu = NSMenu()
         menu.addItem(withTitle: "设置…", action: #selector(showGeneralSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "使用引导…", action: #selector(showOnboarding), keyEquivalent: "").target = self
         menu.addItem(withTitle: "暂停／恢复快捷键", action: #selector(toggleEnabled), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 DockKeys", action: #selector(quit), keyEquivalent: "q").target = self
@@ -272,6 +278,7 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         if statusItem == nil { statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength); statusItem?.button?.title = "DK" }
         let menu = NSMenu()
         menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "使用引导…", action: #selector(showOnboarding), keyEquivalent: "").target = self
         menu.addItem(withTitle: configuration.enabled ? "暂停快捷键" : "恢复快捷键", action: #selector(toggleEnabled), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 DockKeys", action: #selector(quit), keyEquivalent: "q").target = self
@@ -289,10 +296,13 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
 
     private func render() {
         let focusID = (window.firstResponder as? NSView)?.accessibilityIdentifier()
-        let selected = tabs.selectedTabViewItem?.identifier as? String ?? UserDefaults.standard.string(forKey: "selectedTab") ?? "automatic"
+        var selected = tabs.selectedTabViewItem?.identifier as? String ?? UserDefaults.standard.string(forKey: "selectedTab") ?? "automatic"
+        if onboardingVisible && tabs.selectedTabViewItem == nil { selected = "onboarding" }
+        if !onboardingVisible && selected == "onboarding" { selected = loadError == nil ? "automatic" : "general" }
         renderingTabs = true
         defer { renderingTabs = false }
         for item in tabs.tabViewItems { tabs.removeTabViewItem(item) }
+        if onboardingVisible { addTab("onboarding", "开始使用", onboardingPane()) }
         addTab("automatic", "按 Dock 顺序", automaticPane())
         addTab("manual", "自己指定", manualPane())
         addTab("general", "通用", generalPane())
@@ -300,13 +310,60 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         updateNavigation(); refreshStatus()
         if let focusID, let replacement = SettingsUI.findView(withIdentifier: focusID, in: window.contentView!) {
             window.makeFirstResponder(replacement)
+        } else if selected == "onboarding", let skip = SettingsUI.findView(withIdentifier: "onboarding.skip", in: window.contentView!) {
+            window.makeFirstResponder(skip)
         }
     }
     func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
-        if !renderingTabs, let id = tabViewItem?.identifier as? String { UserDefaults.standard.set(id, forKey: "selectedTab"); updateNavigation() }
+        if !renderingTabs, let id = tabViewItem?.identifier as? String {
+            if id != "onboarding" { UserDefaults.standard.set(id, forKey: "selectedTab") }
+            updateNavigation()
+        }
     }
     private func addTab(_ id: String, _ title: String, _ view: NSView) {
         let item = NSTabViewItem(identifier: id); item.label = title; item.view = view; tabs.addTabViewItem(item)
+    }
+
+    @objc private func showOnboarding() {
+        onboardingVisible = true
+        readDockAndReconcile(force: true)
+        tabs.selectTabViewItem(withIdentifier: "onboarding")
+        showSettings()
+        if let skip = SettingsUI.findView(withIdentifier: "onboarding.skip", in: window.contentView!) { window.makeFirstResponder(skip) }
+    }
+
+    private func finishOnboarding() {
+        UserDefaults.standard.set(true, forKey: "onboarding.completed")
+        onboardingVisible = false
+        render()
+        window.makeFirstResponder(navigation)
+    }
+
+    private func onboardingPane() -> NSView {
+        var preview = configuration; preview.enabled = true
+        var bindings: [PlannedBinding] = []
+        var notice: String?
+        var canEnable = false
+        do {
+            if let loadError { throw AppFailure(message: "配置无法读取，请先到通用设置备份并恢复。\(loadError)") }
+            guard center != nil else { throw AppFailure(message: "快捷键服务不可用，请退出后重新打开 DockKeys。") }
+            let (plan, failures) = try usablePlan(preview)
+            bindings = plan; canEnable = !plan.isEmpty
+            if plan.isEmpty {
+                notice = failures.isEmpty ? "还没有可用绑定。先到设置中启用 Dock 自动映射，或添加手动绑定。" : "绑定的应用暂时不可用。请先到设置中重新选择应用，或启用 Dock 自动映射。"
+            }
+            else if !failures.isEmpty { notice = "部分应用不可用，这里只展示有效绑定。可到设置中检查或更换目标。" }
+            if let runtimeFailure { notice = runtimeFailure }
+        } catch { notice = error.localizedDescription }
+        return OnboardingView(bindings: bindings, automatic: configuration.automaticEnabled,
+            enabled: configuration.enabled, running: (center?.count ?? 0) > 0,
+            notice: notice, canEnable: canEnable,
+            onEnable: { [weak self] in
+                guard let self else { return }
+                if self.configuration.enabled { self.finishOnboarding(); return }
+                self.toggleEnabled()
+                if self.configuration.enabled && (self.center?.count ?? 0) > 0 { self.finishOnboarding() }
+            }, onSkip: { [weak self] in self?.finishOnboarding() })
     }
 
     private func automaticPane() -> NSView {
@@ -424,7 +481,9 @@ final class DockKeysApplication: NSObject, NSApplicationDelegate, NSTabViewDeleg
         case .notFound: loginState = "系统暂未找到此登录项，可开启后检查系统设置。"
         @unknown default: loginState = "请到系统登录项查看当前状态。"
         }
-        var views: [NSView] = [SettingsUI.heading("通用", detail: "启动、菜单栏与本地配置。"),
+        let guide = ActionButton("再次查看使用引导…") { [weak self] in self?.showOnboarding() }
+        guide.setAccessibilityIdentifier("onboarding.reopen")
+        var views: [NSView] = [SettingsUI.horizontal([SettingsUI.heading("通用", detail: "启动、菜单栏与本地配置。"), SettingsUI.spacer(), guide]),
             SettingsUI.text("启动与显示", size: 12, weight: .semibold, secondary: true),
             SettingsUI.group([login, SettingsUI.text(loginState, size: 12, secondary: true), SettingsUI.horizontal([ActionButton("打开系统登录项…") { SMAppService.openSystemSettingsLoginItems() }, SettingsUI.spacer()]), SettingsUI.separator(), icon,
                 SettingsUI.text("隐藏菜单栏图标后，重新打开 DockKeys 即可返回设置。关闭窗口会继续在后台运行。", size: 12, secondary: true)]),

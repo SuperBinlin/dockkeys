@@ -1,6 +1,6 @@
 # DockKeys 设置界面视觉稿
 
-更新：2026-11-04。依据用户提供的 Snap Automatic / Manual 两张截图重做，视觉方向已获用户认可。首次引导 PR #4 继续保留草稿，随后适配主界面。
+更新：2026-11-04。依据用户提供的 Snap Automatic / Manual 两张截图重做，视觉方向已获用户认可，设置界面已随 PR #5 合并。首次引导以独立 PR #4 沿用本套风格，见[引导记录](onboarding-validation.md)。
 
 ## 设计重点
 
